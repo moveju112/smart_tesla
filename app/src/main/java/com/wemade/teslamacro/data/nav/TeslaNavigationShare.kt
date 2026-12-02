@@ -27,6 +27,9 @@ internal class TeslaNavigationShare(
     private val currentPoint: suspend () -> com.wemade.teslamacro.domain.macro.GeoPoint? = { null },
     private val lookup: suspend (String, com.wemade.teslamacro.domain.macro.GeoPoint?) -> List<TeslaDestinationCandidate> = navigator::teslaDestinationCandidates,
     private val regionOf: suspend (com.wemade.teslamacro.domain.macro.GeoPoint) -> String? = { navigator.addressOf(it) },
+    private val notify: suspend (String) -> Unit = { message ->
+        withContext(Dispatchers.Main) { Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
+    },
 ) {
     private val tracker = TeslaNavigationDestination()
     private val lock = Mutex()
@@ -36,7 +39,6 @@ internal class TeslaNavigationShare(
     private var source: Pair<String, String>? = null
     private var startedAt = 0L
     private var resolution: Job? = null
-    private var expiry: Job? = null
     private var ignored: String? = null
     private var repeatedAt = -30_001L
     private data class RouteDistanceObservation(val destination: String, val observedAt: Long, val meters: Int)
@@ -68,8 +70,8 @@ internal class TeslaNavigationShare(
         }
     }
 
-    // 화면 목적지 대기 (안내 시작 -> 5초 내 화면 판독 없음 -> 주소 입력창)
-    /** 화면에서 목적지를 못 읽어도 조용히 끝내지 않고 주소 입력창을 띄워 사용자가 보완하게 한다. */
+    // 화면 목적지 대기 (안내 시작 -> 5초 내 화면 판독 없음 -> 찾지 못함 토스트)
+    /** 화면에서 목적지를 못 읽어도 조용히 끝내지 않고 찾지 못했다고 짧게 알린다. */
     private fun awaitScreen(packageName: String, key: String) {
         invalidate("새 길안내 수신")
         source = packageName to key
@@ -87,17 +89,15 @@ internal class TeslaNavigationShare(
                     DiagLog.add("테슬라 내비 연동 — 안심주행 판정 · 목적지 입력 생략")
                     return@withLock
                 }
-                DiagLog.add("테슬라 내비 연동 — 화면 목적지 없음 · 주소 입력 대기")
-                askAddress(id)
+                DiagLog.add("테슬라 내비 연동 — 화면 목적지 없음 · 찾지 못함 알림")
+                notFound()
             }
         }
     }
 
-    /** 목적지를 끝내 읽지 못한 길안내만 사용자가 주소로 보완하게 한다. */
-    private suspend fun askAddress(id: Long) {
-        mutableSelection.value = TeslaDestinationSelection(id, "", error = "목적지를 읽지 못했어요 · 주소를 입력해 주세요",
-            testMode = settingsStore.settings.first().teslaNavigationTestMode, expiresAt = expiresAt())
-        scheduleExpiry()
+    /** 입력창 없이 짧은 토스트만 띄우고 대기 상태는 유지해 늦게 판독된 목적지는 계속 공유한다. */
+    private fun notFound() {
+        scope.launch { notify(NOT_FOUND_MESSAGE) }
     }
 
     // 네이버 화면 모드 기록 (안심주행 대기 중 길안내 화면 -> 새 안내로 목적지 결합·입력)
@@ -112,13 +112,11 @@ internal class TeslaNavigationShare(
         if (source?.first != NAVER || !enabled()) return@withLock
         if (mode == NaverGuidanceMode.SAFE_DRIVE) {
             if (!safeDrive) tracker.safeDrive(NAVER)
-            // 늦게 판독된 안심주행도 주소 입력과 이전 목적지 조회를 취소한다.
+            // 늦게 판독된 안심주행도 이전 목적지 조회를 취소한다.
             // 취소에 늦게 응답하는 조회도 결과를 반영하지 못하도록 요청 번호를 폐기한다.
             revision++
             resolution?.cancel()
             resolution = null
-            expiry?.cancel()
-            expiry = null
             mutableSelection.value = null
             pendingNaverDestination = null
             pendingNaverRouteMeters = null
@@ -138,28 +136,10 @@ internal class TeslaNavigationShare(
         if (destination != null) resolve(destination, NAVER, key, confirmedNaverRoute = true)
         else {
             startedAt = now
-            askAddress(revision)
+            DiagLog.add("테슬라 내비 연동 — 화면 목적지 없음 · 찾지 못함 알림")
+            notFound()
         }
     }
-
-    // 입력창 만료 예약 (최초 안내 시각 + 5분 -> 입력창 닫기)
-    /** 재검색이 조회 작업을 취소해도 만료는 유지되도록 조회와 분리된 작업으로 예약한다. */
-    private fun scheduleExpiry() {
-        expiry?.cancel()
-        expiry = scope.launch {
-            kotlinx.coroutines.delay(301_000 - (SystemClock.elapsedRealtime() - startedAt).coerceIn(0, 300_000))
-            expireStale()
-        }
-    }
-
-    /** 확인 시간이 지나면 입력해도 공유하지 않으므로, 방치된 입력창을 남기거나 잠금 해제 후 다시 띄우지 않는다. */
-    suspend fun expireStale() = lock.withLock {
-        val current = mutableSelection.value ?: return@withLock
-        // 테스트 결과 보조창은 안내 종료·닫기 전까지 확인용으로 남긴다.
-        if (current.preview == null && !fresh()) invalidate("확인 시간 만료")
-    }
-
-    private fun expiresAt() = startedAt + 300_000
 
     /** 화면만 고르는 동작은 전송하지 않고 안내 시작이 확인됐을 때만 공유한다. */
     suspend fun screen(packageName: String, destination: String) = lock.withLock {
@@ -219,8 +199,6 @@ internal class TeslaNavigationShare(
         revision++
         resolution?.cancel()
         resolution = null
-        expiry?.cancel()
-        expiry = null
         source = null
         safeDrive = false
         pendingNaverDestination = null
@@ -282,10 +260,8 @@ internal class TeslaNavigationShare(
         catch (_: Exception) {
             lock.withLock {
                 if (id == revision && enabled() && fresh()) {
-                    mutableSelection.value = TeslaDestinationSelection(id, query, error = "주소를 조회하지 못했어요 · 전체 주소로 다시 검색해 주세요",
-                        testMode = testRequest || settingsStore.settings.first().teslaNavigationTestMode, expiresAt = expiresAt())
-                    scheduleExpiry()
-                    DiagLog.add("테슬라 내비 연동 — 주소 조회 실패 · 목적지 확인 대기")
+                    DiagLog.add("테슬라 내비 연동 — 주소 조회 실패 · 찾지 못함 알림")
+                    notFound()
                 }
             }
         }
@@ -294,46 +270,15 @@ internal class TeslaNavigationShare(
     /** 오래 방치한 선택은 현재 주행의 목적지로 재사용하지 않는다. */
     private fun fresh(): Boolean = SystemClock.elapsedRealtime() - startedAt in 0..300_000
 
-    /** 보완한 주소를 다시 조회하며 단일 후보면 같은 공유 경로로 자동 전달한다. */
-    suspend fun search(id: Long, query: String) = lock.withLock {
-        if (mutableSelection.value?.id != id || !enabled()) return@withLock
-        if (!fresh()) { invalidate("확인 시간 만료"); feedback("길안내를 다시 시작해 주세요"); return@withLock }
-        val normalized = TeslaNavigationDestination.normalize(query)
-        if (normalized == null) {
-            mutableSelection.value = mutableSelection.value?.copy(error = "주소를 1~200자로 입력해 주세요")
-            return@withLock
-        }
-        resolution?.cancel()
-        val nextId = ++revision
-        val testRequest = mutableSelection.value?.testMode == true || settingsStore.settings.first().teslaNavigationTestMode
-        mutableSelection.value = TeslaDestinationSelection(nextId, normalized, searching = true, testMode = testRequest, expiresAt = expiresAt())
-        resolution = scope.launch { findCandidates(nextId, normalized, testRequest) }
-    }
-
-    /** 선택창이 닫혀도 공유가 취소되지 않도록 앱 수명의 작업으로 넘긴다. */
-    fun select(id: Long, candidate: TeslaDestinationCandidate) {
-        scope.launch { confirm(id, candidate) }
-    }
-
-    /** 현재 후보만 한 번 소비한 뒤 동일한 ADB·일반 실행 통로로 공유한다. */
-    suspend fun confirm(id: Long, candidate: TeslaDestinationCandidate) = lock.withLock {
-        val current = mutableSelection.value ?: return@withLock
-        if (current.id != id || current.searching || candidate !in current.candidates || !enabled()) return@withLock
-        if (!fresh()) { invalidate("확인 시간 만료"); feedback("길안내를 다시 시작해 주세요"); return@withLock }
-        if (current.testMode) { showPreview(id, current.query, candidate); return@withLock }
-        mutableSelection.value = null
-        share(candidate.shareText, id)
-    }
-
     // 테스트 모드 결과 표시 (보냈을 목적지 -> 보조창)
     /** 실제 공유 대신 테슬라로 보냈을 주소·좌표를 같은 보조창에 남겨 안내 종료·닫기 전까지 확인하게 한다. */
     private fun showPreview(id: Long, query: String, candidate: TeslaDestinationCandidate) {
         DiagLog.add("테슬라 내비 테스트 — 보낼 목적지 표시 · 실제 공유 차단")
-        mutableSelection.value = TeslaDestinationSelection(id, query, testMode = true, preview = candidate)
+        mutableSelection.value = TeslaDestinationSelection(id, query, candidate)
     }
 
-    /** 선택 취소는 자동 재전송 없이 해당 안내의 대기를 끝낸다. */
-    suspend fun dismiss(id: Long) = lock.withLock { if (mutableSelection.value?.id == id) invalidate("선택창 취소") }
+    /** 보조창 닫기는 자동 재전송 없이 해당 안내의 대기를 끝낸다. */
+    suspend fun dismiss(id: Long) = lock.withLock { if (mutableSelection.value?.id == id) invalidate("보조창 닫기") }
 
     /** 백그라운드 선택 요청도 레이아웃을 늘리지 않는 일시 알림으로 전달한다. */
     private suspend fun feedback(message: String) = withContext(Dispatchers.Main) {
@@ -371,3 +316,4 @@ internal class TeslaNavigationShare(
 }
 
 private const val NAVER = "com.nhn.android.nmap"
+internal const val NOT_FOUND_MESSAGE = "목적지를 찾지 못했어요"

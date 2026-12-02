@@ -10,17 +10,11 @@ internal data class TeslaDestinationCandidate(val address: String, val point: Ge
     val shareText: String get() = point?.let { "${it.latitude},${it.longitude}" } ?: address
 }
 
+/** 테스트 모드에서 실제 공유 대신 보조창에 보여줄, 테슬라로 보냈을 목적지. */
 internal data class TeslaDestinationSelection(
     val id: Long,
     val query: String,
-    val candidates: List<TeslaDestinationCandidate> = emptyList(),
-    val searching: Boolean = false,
-    val error: String? = null,
-    val testMode: Boolean = false,
-    // 테스트 모드에서 실제로 보냈을 목적지; 값이 있으면 선택 대신 결과만 보여준다.
-    val preview: TeslaDestinationCandidate? = null,
-    // 최초 안내 기준 만료 시각(elapsedRealtime); 재검색해도 유지하고 화면 재표시 전에 검사한다.
-    val expiresAt: Long = Long.MAX_VALUE,
+    val preview: TeslaDestinationCandidate,
 )
 
 /** 목적지 자체의 좌표만 읽고 지도 중심·출발 좌표·짧은 링크를 좌표로 추측하지 않는다. */

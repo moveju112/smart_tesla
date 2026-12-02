@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.PixelFormat
 import android.os.PowerManager
-import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
@@ -39,7 +38,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** 앱 화면을 열지 않고 내비 위에 터치 가능한 선택창을 올린다. */
+/** 테스트 모드 결과를 앱 화면을 열지 않고 내비 위 보조창으로 올린다. */
 internal class TeslaDestinationOverlay(
     private val context: Context,
     private val sharing: TeslaNavigationShare,
@@ -56,7 +55,7 @@ internal class TeslaDestinationOverlay(
 
     init {
         val receiver = object : BroadcastReceiver() {
-            /** 화면이 꺼지거나 잠기면 선택창을 내리고 잠금 해제 때만 다시 판정한다. */
+            /** 화면이 꺼지거나 잠기면 보조창을 내리고 잠금 해제 때만 다시 판정한다. */
             override fun onReceive(context: Context?, intent: Intent?) {
                 if (intent?.action == Intent.ACTION_CONFIGURATION_CHANGED) hide()
                 screenOn = intent?.action != Intent.ACTION_SCREEN_OFF
@@ -86,12 +85,6 @@ internal class TeslaDestinationOverlay(
         val power = context.getSystemService(PowerManager::class.java)
         if (pending == null || !screenOn || !power.isInteractive || keyguard.isKeyguardLocked || keyguard.isDeviceLocked) {
             hide()
-            return
-        }
-        // 화면이 꺼진 동안 기기 수면으로 만료 타이머가 늦어져도 만료된 입력창은 잠금 해제 뒤 다시 띄우지 않는다
-        if (pending.preview == null && SystemClock.elapsedRealtime() >= pending.expiresAt) {
-            hide()
-            scope.launch { sharing.expireStale() }
             return
         }
         if (!Settings.canDrawOverlays(context)) {
@@ -132,7 +125,7 @@ internal class TeslaDestinationOverlay(
             view = fresh
             owner = lifecycleOwner
             lifecycleOwner.registry.currentState = Lifecycle.State.RESUMED
-            DiagLog.add("테슬라 내비 연동 — 목적지 선택 오버레이 표시 · 후보=${pending.candidates.size}")
+            DiagLog.add("테슬라 내비 연동 — 목적지 보조창 표시")
         } catch (error: Exception) {
             runCatching { manager.removeView(fresh) }
             view = null
@@ -140,7 +133,7 @@ internal class TeslaDestinationOverlay(
             fresh.disposeComposition()
             lifecycleOwner.registry.currentState = Lifecycle.State.DESTROYED
             DiagLog.add("테슬라 내비 연동 — 목적지 선택 오버레이 실패 ${error.javaClass.simpleName}")
-            Toast.makeText(context, "목적지 선택창을 띄우지 못했어요 · 다른 앱 위에 표시 권한을 확인해 주세요", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "목적지 보조창을 띄우지 못했어요 · 다른 앱 위에 표시 권한을 확인해 주세요", Toast.LENGTH_LONG).show()
         }
     }
 

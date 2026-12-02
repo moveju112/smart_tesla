@@ -118,7 +118,7 @@ class TeslaNavigationAccessibilityService : AccessibilityService() {
                         pendingRoute = null
                         routeStartConfirmed = false
                     }
-                    // 미리보기 목적지 변경을 먼저 처리해 안심주행 전환 판정이 빈 입력창을 띄우지 않게 한다.
+                    // 미리보기 목적지 변경을 먼저 처리해 안심주행 전환 판정이 찾지 못함 알림을 잘못 띄우지 않게 한다.
                     app.container.teslaNavigationShare.naverScreen(mode)
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }

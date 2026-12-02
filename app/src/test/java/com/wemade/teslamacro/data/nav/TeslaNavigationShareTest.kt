@@ -106,7 +106,7 @@ class TeslaNavigationShareTest {
         assertEquals(1, lookups)
     }
 
-    /** 주소 입력 대기 이후 판독된 안심주행도 기존 입력창을 닫는다. */
+    /** 알림보다 먼저 판독된 안심주행은 찾지 못함 알림 없이 실제 길안내 전환을 기다린다. */
     @Test fun automaticSafeDriveBeforeNotificationWaitsForRealRoute() = runTest {
         val context = paparazzi.context
         val store = SettingsStore(context, PreferenceDataStoreFactory.create(scope = backgroundScope) {
@@ -114,8 +114,9 @@ class TeslaNavigationShareTest {
         })
         store.setTeslaNavigationTestMode(true)
         var lookups = 0
+        val notices = mutableListOf<String>()
         val share = TeslaNavigationShare(context, store, NaverNavigator(context), backgroundScope,
-            lookup = { _, _ -> lookups++; emptyList() })
+            lookup = { _, _ -> lookups++; emptyList() }, notify = { notices += it })
         share.naverScreen(NaverGuidanceMode.SAFE_DRIVE)
         share.notification(naver, "route", "네이버 지도", "내비게이션 - 안내 중")
         runCurrent()
@@ -123,6 +124,7 @@ class TeslaNavigationShareTest {
         runCurrent()
         assertNull(share.selection.value)
         assertEquals(0, lookups)
+        assertTrue(notices.isEmpty())
         share.screen(naver, "서울역")
         share.naverScreen(NaverGuidanceMode.ROUTE)
         runCurrent()
@@ -138,30 +140,54 @@ class TeslaNavigationShareTest {
             temporary.newFolder().resolve("settings.preferences_pb")
         })
         store.setTeslaNavigationTestMode(true)
-        val share = TeslaNavigationShare(context, store, NaverNavigator(context), backgroundScope)
+        val notices = mutableListOf<String>()
+        val share = TeslaNavigationShare(context, store, NaverNavigator(context), backgroundScope, notify = { notices += it })
         share.naverScreen(NaverGuidanceMode.SAFE_DRIVE)
         share.naverScreen(null)
         share.notification(naver, "route", "네이버 지도", "내비게이션 - 안내 중")
         runCurrent()
         advanceTimeBy(5_001)
         runCurrent()
-        assertNotNull(share.selection.value)
+        assertEquals(listOf(NOT_FOUND_MESSAGE), notices)
     }
 
-    /** 주소 입력 대기 이후 판독된 안심주행도 기존 입력창을 닫는다. */
-    @Test fun lateSafeDriveClosesAddressSelection() = runTest {
+    /** 화면 목적지를 못 읽으면 입력창 대신 토스트만 한 번 띄우고, 늦게 판독된 목적지는 그대로 처리한다. */
+    @Test fun unreadDestinationOnlyShowsNotFoundToast() = runTest {
         val context = paparazzi.context
         val store = SettingsStore(context, PreferenceDataStoreFactory.create(scope = backgroundScope) {
             temporary.newFolder().resolve("settings.preferences_pb")
         })
         store.setTeslaNavigationTestMode(true)
-        val share = TeslaNavigationShare(context, store, NaverNavigator(context), backgroundScope)
+        val found = TeslaDestinationCandidate("서울 중구 한강대로 405")
+        val notices = mutableListOf<String>()
+        val share = TeslaNavigationShare(context, store, NaverNavigator(context), backgroundScope,
+            lookup = { _, _ -> listOf(found) }, notify = { notices += it })
         share.notification(naver, "route", "네이버 지도", "내비게이션 - 안내 중")
         runCurrent()
         advanceTimeBy(5_001)
         runCurrent()
-        assertNotNull(share.selection.value)
-        share.naverScreen(NaverGuidanceMode.SAFE_DRIVE)
         assertNull(share.selection.value)
+        assertEquals(listOf(NOT_FOUND_MESSAGE), notices)
+        share.screen(naver, "서울역")
+        share.naverScreen(NaverGuidanceMode.ROUTE)
+        runCurrent()
+        assertEquals(found, share.selection.value?.preview)
+        assertEquals(1, notices.size)
+    }
+
+    /** 주소 조회가 실패해도 입력창 없이 찾지 못했다고만 알린다. */
+    @Test fun lookupFailureOnlyShowsNotFoundToast() = runTest {
+        val context = paparazzi.context
+        val store = SettingsStore(context, PreferenceDataStoreFactory.create(scope = backgroundScope) {
+            temporary.newFolder().resolve("settings.preferences_pb")
+        })
+        store.setTeslaNavigationTestMode(true)
+        val notices = mutableListOf<String>()
+        val share = TeslaNavigationShare(context, store, NaverNavigator(context), backgroundScope,
+            lookup = { _, _ -> error("조회 실패") }, notify = { notices += it })
+        startRoute(share, "서울역")
+        runCurrent()
+        assertNull(share.selection.value)
+        assertEquals(listOf(NOT_FOUND_MESSAGE), notices)
     }
 }

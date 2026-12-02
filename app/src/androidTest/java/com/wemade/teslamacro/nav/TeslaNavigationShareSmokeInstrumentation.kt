@@ -40,7 +40,7 @@ class TeslaNavigationShareSmokeInstrumentation : Instrumentation() {
                 app.container.teslaNavigationShare.setTestMode(false)
                 if (dialogSmoke) {
                     verifyOverlay(app)
-                    result.putString("result", "PASS automatic single candidate, overlay over navigation, permission denial/recovery, selection delivery, OFF and guidance removal")
+                    result.putString("result", "PASS unread destination toast without overlay, automatic delivery without picker, duplicate prevention, empty lookup fallback, OFF")
                     return@runBlocking
                 }
                 withTimeout(15_000) { while (NavigationBridgeProvider.bridge?.pingBinder() != true) delay(100) }
@@ -189,12 +189,13 @@ class TeslaNavigationShareSmokeInstrumentation : Instrumentation() {
             store.setTeslaNavigationShareEnabled(true)
             store.setTeslaNavigationTestMode(true)
             val correct = TeslaDestinationCandidate("인천 서구 청마로34번길 6", com.wemade.teslamacro.domain.macro.GeoPoint(37.5, 126.6))
+            val notices = java.util.concurrent.CopyOnWriteArrayList<String>()
             val sharing = TeslaNavigationShare(targetContext, store, app.container.navigator, app.container.appScope,
-                lookup = { _, _ -> listOf(correct, correct.copy(address = "인천 서구 청마로34번길 60")) })
+                lookup = { _, _ -> listOf(correct, correct.copy(address = "인천 서구 청마로34번길 60")) }, notify = { notices += it })
             sharing.screen("com.nhn.android.nmap", "청마로 34번길 6")
             sharing.notification("com.nhn.android.nmap", "route", "네이버 지도", "내비게이션 - 안내 중")
             val automatic = withTimeout(4_000) { sharing.selection.first { it != null }!! }
-            check(automatic.query == "청마로34번길 6" && automatic.testMode && automatic.preview == correct && dispatches == 0 && count() == 0)
+            check(automatic.query == "청마로34번길 6" && automatic.preview == correct && dispatches == 0 && count() == 0)
             val overlay = com.wemade.teslamacro.service.TeslaDestinationOverlay(targetContext, sharing, store, app.container.appScope)
             overlay.refresh()
             withTimeout(10_000) { while (!dialogTexts().let { it.contains("테슬라로 보낼 목적지") && it.contains(correct.address) && it.contains("37.5,126.6") }) delay(100) }
@@ -207,17 +208,17 @@ class TeslaNavigationShareSmokeInstrumentation : Instrumentation() {
             both.screen("com.nhn.android.nmap", "청마로 34번길 6")
             both.notification("com.nhn.android.nmap", "choice", "네이버 지도", "내비게이션 - 안내 중")
             val chosen = withTimeout(4_000) { both.selection.first { it?.preview != null }!! }
-            check(chosen.preview == correct && chosen.testMode && dispatches == 0 && count() == 0)
+            check(chosen.preview == correct && dispatches == 0 && count() == 0)
             both.clear()
             sharing.notification("com.skt.tmap.ku", "coordinates", "경로주행", "현재 위치 > 37.5,126.6")
             val coordinate = withTimeout(4_000) { sharing.selection.first { it?.preview?.shareText == "37.5,126.6" }!! }
-            check(coordinate.testMode && dispatches == 0 && count() == 0)
+            check(dispatches == 0 && count() == 0)
             sharing.dismiss(coordinate.id)
             check(sharing.selection.value == null)
+            // 화면 목적지를 못 읽은 안내는 입력창 없이 찾지 못했다고만 알린다.
             sharing.notification("com.nhn.android.nmap", "unread", "네이버 지도", "내비게이션 - 안내 중")
-            check(sharing.selection.value == null)
-            val unread = withTimeout(8_000) { sharing.selection.first { it != null }!! }
-            check(unread.query.isEmpty() && unread.error != null && unread.testMode && dispatches == 0 && count() == 0)
+            withTimeout(8_000) { while (notices.isEmpty()) delay(100) }
+            check(notices == listOf(NOT_FOUND_MESSAGE) && sharing.selection.value == null && dispatches == 0 && count() == 0)
             sharing.removed("com.nhn.android.nmap", "unread")
             check(sharing.selection.value == null)
             // 안내 중 목적지 변경: 같은 알림이 유지돼도 새 목적지만 다시 표시하고 같은 목적지는 반복하지 않는다.
@@ -239,13 +240,14 @@ class TeslaNavigationShareSmokeInstrumentation : Instrumentation() {
         }
     }
 
-    /** 다른 앱이 앞에 있는 상태에서 실제 오버레이 권한·주소 입력·자동 공유·종료를 확인한다. */
+    /** 다른 앱이 앞에 있는 상태에서 목적지 미판독은 창 없이 알리고 자동 공유·중복 방지·종료를 확인한다. */
     private suspend fun verifyOverlay(app: TeslaMacroApplication) {
         val store = app.container.settingsStore
         val north = TeslaDestinationCandidate("서울 종로구 북지길 13", com.wemade.teslamacro.domain.macro.GeoPoint(37.56, 126.97))
         val south = TeslaDestinationCandidate("부산 중구 북지길 13", com.wemade.teslamacro.domain.macro.GeoPoint(35.1, 129.0))
+        val notices = java.util.concurrent.CopyOnWriteArrayList<String>()
         val sharing = TeslaNavigationShare(targetContext, store, app.container.navigator, app.container.appScope,
-            lookup = { query, _ -> if (query == "single") listOf(north) else if (query == "empty") emptyList() else listOf(north, south) })
+            lookup = { query, _ -> if (query == "empty") emptyList() else listOf(north, south) }, notify = { notices += it })
         val overlay = com.wemade.teslamacro.service.TeslaDestinationOverlay(targetContext, sharing, store, app.container.appScope)
         try {
             shell("input keyevent KEYCODE_WAKEUP")
@@ -255,58 +257,36 @@ class TeslaNavigationShareSmokeInstrumentation : Instrumentation() {
             store.setTeslaNavigationShareEnabled(true)
             shell("am start -n com.nhn.android.nmap/.Fixture")
             withTimeout(10_000) { while (!focusedApp().contains("com.nhn.android.nmap")) delay(100) }
-            // 화면 목적지를 못 읽은 안내만 주소 입력창을 띄운다.
-            shell("appops set com.wemade.teslamacro SYSTEM_ALERT_WINDOW deny")
-            sharing.notification("com.nhn.android.nmap", "dialog", "네이버 지도", "내비게이션 - 안내 중")
-            val pending = withTimeout(10_000) { sharing.selection.first { it != null }!! }
-            check(pending.error != null && !dialogTexts().contains("테슬라 목적지 선택") && count() == 0)
+            // 화면 목적지를 못 읽은 안내는 권한이 있어도 창을 띄우지 않고 찾지 못했다고만 알린다.
             shell("appops set com.wemade.teslamacro SYSTEM_ALERT_WINDOW allow")
+            sharing.notification("com.nhn.android.nmap", "dialog", "네이버 지도", "내비게이션 - 안내 중")
+            withTimeout(10_000) { while (notices.isEmpty()) delay(100) }
             overlay.refresh()
-            waitForOverlay(true)
-            check(shell("dumpsys window").contains("ty=APPLICATION_OVERLAY"))
+            check(notices == listOf(NOT_FOUND_MESSAGE) && sharing.selection.value == null && count() == 0)
+            check(!shell("dumpsys window").contains("Tesla destination selection"))
             check(shell("dumpsys activity activities").lineSequence().any { it.contains("ResumedActivity") && it.contains("com.nhn.android.nmap") })
-            sharing.search(pending.id, "single")
-            waitForCount(1)
-            waitForOverlay(false)
-            check(receipts().contains("q=37.56%2C126.97"))
-            sendStatus(0, Bundle().apply { putString("phase", "PASS overlay permission recovery, foreign app foreground, typed address automatic delivery") })
+            sharing.removed("com.nhn.android.nmap", "dialog")
+            sendStatus(0, Bundle().apply { putString("phase", "PASS unread destination shows only a not-found toast over the foreground navigation app") })
 
             // 복수 후보는 선택창 없이 한 곳만 자동 공유하고 같은 안내 반복은 보내지 않는다.
             sharing.notification("com.skt.tmap.ku", "multi", "경로주행", "현재 위치 > 북지길 13")
-            waitForCount(2)
-            check(sharing.selection.value == null && !dialogTexts().contains("테슬라 목적지 선택"))
+            waitForCount(1)
+            check(sharing.selection.value == null && !shell("dumpsys window").contains("Tesla destination selection"))
             sharing.notification("com.skt.tmap.ku", "multi", "경로주행", "현재 위치 > 북지길 13")
-            check(count() == 2)
-
-            sharing.notification("com.nhn.android.nmap", "lock", "네이버 지도", "내비게이션 - 안내 중")
-            waitForOverlay(true)
-            shell("input keyevent KEYCODE_SLEEP")
-            waitForOverlay(false)
-            check(sharing.selection.value != null && count() == 2)
-            shell("input keyevent KEYCODE_WAKEUP")
-            shell("wm dismiss-keyguard")
-            overlay.refresh()
-            waitForOverlay(true)
-            sharing.removed("com.nhn.android.nmap", "lock", 8)
-            waitForOverlay(false)
-            sendStatus(0, Bundle().apply { putString("phase", "PASS multi automatic without picker, duplicate prevention, screen-off hides input and guidance end closes it") })
+            check(count() == 1)
+            sendStatus(0, Bundle().apply { putString("phase", "PASS multi automatic without picker, duplicate prevention") })
 
             // 조회 결과가 없으면 이름 그대로 넘긴다.
             sharing.notification("com.skt.tmap.ku", "empty", "경로주행", "현재 위치 > empty")
-            waitForCount(3)
+            waitForCount(2)
             check(receipts().contains("q=empty") || receipts().contains("empty"))
             store.setTeslaNavigationShareEnabled(false)
             sharing.clear()
-            check(count() == 3)
+            check(count() == 2 && notices.size == 1)
         } finally {
             store.setTeslaNavigationShareEnabled(false)
             sharing.clear()
         }
-    }
-
-    /** 창 텍스트가 바뀔 때까지 기다려 고정 지연 없이 표시·제거를 관측한다. */
-    private suspend fun waitForOverlay(visible: Boolean) = withTimeout(10_000) {
-        while (dialogTexts().contains("테슬라 목적지 선택") != visible) delay(100)
     }
 
 

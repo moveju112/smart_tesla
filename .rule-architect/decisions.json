@@ -1,6 +1,6 @@
 {
   "schema": "rule-architect/decisions@1",
-  "root": "/home/ubuntu/project/RND/tesla",
+  "root": "/data/project/tesla/app",
   "scanSchema": "rule-architect/scan@3",
   "gitHead": "c3ffce30a241fe275a80e8a5414c4617e063f3c4",
   "truncated": {

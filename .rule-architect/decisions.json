@@ -1,0 +1,109 @@
+{
+  "schema": "rule-architect/decisions@1",
+  "root": "/home/ubuntu/project/RND/tesla",
+  "scanSchema": "rule-architect/scan@3",
+  "gitHead": "c3ffce30a241fe275a80e8a5414c4617e063f3c4",
+  "truncated": {
+    "bytes": false,
+    "commits": false,
+    "files": false
+  },
+  "decisions": [
+    {
+      "id": "controller",
+      "observed": "not_met",
+      "condition": "dedicated controller/handler layer directory exists",
+      "evidence": [],
+      "defaultDoc": "CONTROLLER_RULES.md",
+      "selectedDoc": null,
+      "resolution": null,
+      "reason": null
+    },
+    {
+      "id": "api",
+      "observed": "not_met",
+      "condition": "api/routes source layer or explicit /api or /vN routes exist",
+      "evidence": [],
+      "defaultDoc": "API_RULES.md",
+      "selectedDoc": null,
+      "resolution": null,
+      "reason": null
+    },
+    {
+      "id": "enum-codes",
+      "observed": "met",
+      "condition": ">=3 files define enum/status-code value sets",
+      "evidence": [
+        "app/src/main/java/com/wemade/teslamacro/data/charge/StealthChargeController.kt",
+        "app/src/main/java/com/wemade/teslamacro/data/fleet/FleetCommandClient.kt",
+        "app/src/main/java/com/wemade/teslamacro/data/fleet/FleetQueuedClient.kt",
+        "app/src/main/java/com/wemade/teslamacro/data/nav/NaverNavigator.kt",
+        "app/src/main/java/com/wemade/teslamacro/data/nav/NavigatorApp.kt"
+      ],
+      "defaultDoc": "ENUM_CODES.md",
+      "selectedDoc": null,
+      "resolution": "not_met",
+      "reason": "탐지된 enum은 충전·Fleet·내비의 서로 독립된 상태 집합이며 공통 값/마이그레이션 규칙이 없어 통합 문서가 중복이다."
+    },
+    {
+      "id": "response-keys",
+      "observed": "not_met",
+      "condition": "response serialization or envelope conventions exist in an API/controller layer",
+      "evidence": [],
+      "defaultDoc": "RESPONSE_KEYS.md",
+      "selectedDoc": null,
+      "resolution": null,
+      "reason": null
+    },
+    {
+      "id": "database",
+      "observed": "not_met",
+      "condition": "ORM, SQL access layer, or migrations exist",
+      "evidence": [],
+      "defaultDoc": "DB_RULES.md",
+      "selectedDoc": null,
+      "resolution": "not_met",
+      "reason": "domain/model 디렉터리는 차량 데이터 모델이며 ORM이나 DB 마이그레이션 디렉터리가 아니다. DataStore/JSON 사용."
+    },
+    {
+      "id": "deploy",
+      "observed": "not_met",
+      "condition": "deploy scripts, deployment workflows, unit files, or container files exist",
+      "evidence": [],
+      "defaultDoc": "DEPLOY.md",
+      "selectedDoc": null,
+      "resolution": null,
+      "reason": null
+    },
+    {
+      "id": "recurring-task",
+      "observed": "met",
+      "condition": "a file set changed together >=3 times",
+      "evidence": [
+        "app/build.gradle.kts + app/src/main/java/com/wemade/teslamacro/feature/settings/SettingsScreen.kt",
+        "app/build.gradle.kts + app/src/main/java/com/wemade/teslamacro/MainActivity.kt",
+        "app/build.gradle.kts + app/src/main/java/com/wemade/teslamacro/data/poll/StatePoller.kt",
+        "app/build.gradle.kts + app/src/main/java/com/wemade/teslamacro/feature/settings/SettingsViewModel.kt",
+        "app/build.gradle.kts + app/src/main/java/com/wemade/teslamacro/service/MacroService.kt"
+      ],
+      "defaultDoc": "tasks/ADD_<TASK>.md",
+      "selectedDoc": "docs/ai-rules/tasks/RELEASE_BUILD.md",
+      "resolution": "met",
+      "reason": "버전 파일과 설정·서비스 변경의 반복 동반은 기존 배포 절차로 다룬다. 새 작업 문서 대신 RELEASE_BUILD.md 재사용."
+    }
+  ],
+  "sourceFingerprint": "fc34893b176b390319055d6f67362291bdd8a7b85f19a6a693bf6709cb4cd7d6",
+  "scanLimits": {
+    "maxBytes": 209715200,
+    "maxCommits": 500,
+    "maxFiles": 20000
+  },
+  "scanScope": {
+    "docsDir": "docs/ai-rules",
+    "entries": [
+      "CLAUDE.md",
+      "AGENTS.md"
+    ],
+    "excludedDirs": []
+  }
+}

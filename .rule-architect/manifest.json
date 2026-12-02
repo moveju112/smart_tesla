@@ -1,0 +1,53 @@
+{
+  "schema": "rule-architect/manifest@3",
+  "files": {
+    ".rule-architect/decisions.json": {
+      "type": "file",
+      "sha256": "d6722135c7249003e3b680109b6a32f29ef84d11987e7d7322369fc5168fd570",
+      "lines": 110
+    },
+    "AGENTS.md": {
+      "type": "symlink",
+      "target": "AI_RULES.md"
+    },
+    "AI_RULES.md": {
+      "type": "file",
+      "sha256": "b208574c69545ad4b48b047d8c403b0d116cc6b75bdfb49a5ce6c83355a0a8db",
+      "lines": 50
+    },
+    "CLAUDE.md": {
+      "type": "symlink",
+      "target": "AI_RULES.md"
+    },
+    "docs/ai-rules/ARCHITECTURE.md": {
+      "type": "file",
+      "sha256": "530af94c3d1fe6bdadc231ba0657d5dc435e84b3adf7e43d4dc732529cd3c3ef",
+      "lines": 10
+    },
+    "docs/ai-rules/BLE_RULES.md": {
+      "type": "file",
+      "sha256": "c40d76b3371f36f8d45250adfee4f711ee136c8b8b95fe8680c8cf27dd164b27",
+      "lines": 134
+    },
+    "docs/ai-rules/CODING_RULES.md": {
+      "type": "file",
+      "sha256": "4299ea7a68b160020346fa576d0728aada5f4c6a0b22324b84c6c19214c6bce4",
+      "lines": 70
+    },
+    "docs/ai-rules/PITFALLS.md": {
+      "type": "file",
+      "sha256": "c8931b79b7cce61237206c2ffa920eeecf2851b8881deef733ad8df2240ffc17",
+      "lines": 9
+    },
+    "docs/ai-rules/tasks/OFFLINE_SAFETY.md": {
+      "type": "file",
+      "sha256": "358f6b9a245d95309ce0f10b35973bba2a1ac139adacee59741139a121a03a90",
+      "lines": 62
+    },
+    "docs/ai-rules/tasks/RELEASE_BUILD.md": {
+      "type": "file",
+      "sha256": "f685136e894ecf33ffeca88b026c61bd500fd22e84b63f45a08e2d2696faad0a",
+      "lines": 53
+    }
+  }
+}

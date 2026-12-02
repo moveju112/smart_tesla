@@ -4,7 +4,7 @@
 
 - **Symptom:** 앱 스캔에 차가 안 잡힘 — nRF Connect/TePilot에서는 바로 보임
   - Cause: 3중 동시 스캔을 단일 스캔으로 바꾼 뒤에도 0건. 테파일럿은 Android 12+에서 BLE 두 권한과 위치 두 권한을 함께 요청하지만 Smart Tesla는 위치를 manifest에 선언만 하고 런타임 요청에서 빠뜨림
-  - Fix: 테파일럿과 같은 네 권한을 함께 요청하고 단일 무필터 BALANCED 스캔을 legacy → extended 순서로 실행. 이식 후 실차 재확인 필요 — [BLE_RULES.md](BLE_RULES.md) 연결 정책
+  - Fix: 테파일럿과 같은 네 권한을 함께 요청하고 단일 무필터 BALANCED 스캔을 legacy → extended 순서로 실행. 이식 후 실차 재확인 필요 — [BLE_RULES.md](ai-rules/BLE_RULES.md) 연결 정책
 
 - **Symptom:** 스캔 0대 뒤 `Expected at least one element matching the predicate`로 연결 실패
   - Cause: 빈 스캔 Flow가 정상 종료됐는데 `first {}`가 예외를 던져 후보 없음 처리까지 못 감
@@ -42,7 +42,7 @@
 
 - **Symptom:** `./gradlew test` success does not prove visual correctness; ordinary tests previously also generated unwanted images.
   - Cause: Paparazzi test bodies can render reports without record/verify tasks, but do not compare baselines. Rendering tests are now excluded by default in `app/build.gradle.kts`.
-  - Fix: Keep `./gradlew test` non-rendering by default. For visually affected UI/design changes, autonomously run focused `recordPaparazziDebug` / `verifyPaparazziDebug` with `-PallowSnapshots=true`, open and compare the actual images, and resolve failures before release. Skip for unrelated changes; give the CLI user text findings, not images or screenshot requests — [tasks/RELEASE_BUILD.md](tasks/RELEASE_BUILD.md).
+  - Fix: Keep `./gradlew test` non-rendering by default. Use minimal screenshots only for an explicit request or a necessary final review after layout/visual UI changes; finish edits first and inspect representative affected screens once. Repeat only after fixing observed failures or subsequent relevant changes. Review may consume image tool results, but user-facing delivery requires an explicit show/send request. Report observed results in text; optional snapshot omission alone does not block release, but observed failures do — [CLI snapshot policy](../AI_RULES.md), [release steps](ai-rules/tasks/RELEASE_BUILD.md).
 
 - **Symptom:** combine에 flow를 하나 더 넣었더니 컴파일 에러
   - Cause: Kotlin combine 타입 안전 오버로드는 5-arg까지
@@ -76,7 +76,7 @@
 
 - **Symptom:** 온도/배터리가 "--"로 남음 (제어는 됨)
   - Cause: 0.3.9 이전엔 유휴 폴링이 VCSEC만 읽음 + 응답 매칭이 INFOTAINMENT 읽기를 버림
-  - Fix: 접속 시 전체 읽기 + matchesRequest 완화로 수정됨. 실차 재발 시 DiagLog 덤프부터 — 실차 미확인 항목([BLE_RULES.md](BLE_RULES.md) 표)
+  - Fix: 접속 시 전체 읽기 + matchesRequest 완화로 수정됨. 실차 재발 시 DiagLog 덤프부터 — 실차 미확인 항목([BLE_RULES.md](ai-rules/BLE_RULES.md) 표)
 
 - **Symptom:** 배터리·온도·시트가 실제 차량 값과 다르게 멈춰 있음 (예: 실제 92%인데 94% 표시)
   - Cause: 평상시 폴링이 VCSEC(차체)만 읽음 — 접속 때 한 번 읽은 값이 계속 표시됨
@@ -95,7 +95,7 @@
 
 - **Symptom:** 루트 `ARCHITECTURE.md` 디자인 절(다크 4단계, #3E6AE1, 그림자 0)이 코드와 다름
   - Cause: 0.4.x 토스 라이트 리디자인이 문서에 미반영
-  - Fix: 디자인은 `app/src/main/java/com/wemade/teslamacro/ui/theme/Color.kt`가 정본 — [CODING_RULES.md](CODING_RULES.md) UI 절
+  - Fix: 디자인은 `app/src/main/java/com/wemade/teslamacro/ui/theme/Color.kt`가 정본 — [CODING_RULES.md](ai-rules/CODING_RULES.md) UI 절
 
 ## 배경에서 다른 앱 화면이 안 뜬다 (지도 안내가 조용히 실패)
 

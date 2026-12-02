@@ -12,13 +12,18 @@
   - ✅ `tesla-ble/src/main/java/com/wemade/teslable/TeslaBleScanner.kt` `startScan(emptyList(), ...)`
 - **[MUST]** 테파일럿처럼 한 번에 스캔 하나만 연다: 무필터·BALANCED로 legacy 7.5초 후 extended 7.5초
   - why: 같은 갤럭시에서 테파일럿은 발견했지만 기존 3중 동시 스캔은 결과가 0건이었다. 이식 후 실차 재확인 필요 (`TeslaBleScanner.kt`)
+  - ✅ `tesla-ble/src/main/java/com/wemade/teslable/TeslaBleScanner.kt`의 순차 스캔
 - **[MUST]** Android 12+에서도 `BLUETOOTH_SCAN`·`BLUETOOTH_CONNECT`와 정확한·대략적 위치를 런타임에 함께 요청한다
   - why: `neverForLocation`을 쓰지 않아 위치 권한 선언만으로는 스캔 결과가 보장되지 않는다. 테파일럿도 네 권한을 함께 요청하며, Smart Tesla는 위치를 선언만 하고 12+에서 요청하지 않아 동일 스캔 설정으로도 0건이었다
   - ✅ `app/src/main/java/com/wemade/teslamacro/MainActivity.kt` `runtimePermissionsFor()`
 - 광고 이름 후보: `"S" + SHA1(VIN)[:8].hex + [C/D/R/P]` (18자) — `tesla-ble/src/main/java/com/wemade/teslable/TeslaBleSpec.kt`
 - **[NEVER]** 페어링 목록의 `Tesla Model …` 주소로 키 연결을 시도하지 않는다. 110B/110E/111E UUID는 음악·통화용 클래식 BT다
+  - why: 클래식 BT 주소는 차량 키의 BLE 주소가 아니다.
+  - ✅ 저장된 BLE MAC을 사용하는 `app/src/main/java/com/wemade/teslamacro/data/gateway/BleVehicleGateway.kt`
 - 차량 닉네임(대소문자 그대로)은 `getBondedDevices()`에서 온다 — 스캔 불필요, BLUETOOTH_CONNECT만 필요 (`TeslaBleScanner.kt:59`)
 - **[MUST]** 사용 모드별로 인증 GATT 수명을 가른다 (`StatePoller.decideVehicleConnection`)
+  - why: 빈 차의 지속 연결과 휴대폰 키 이탈 잠금 실패가 함께 관찰됐다. 인과관계는 실차 A/B 미확인이다.
+  - ✅ `app/src/main/java/com/wemade/teslamacro/data/poll/StatePoller.kt`의 사용 모드별 연결 판정
   - 휴대 모드: 앱 화면·직접 명령이 연결 사유다. 안심운전 자동 실행이 켜져 있으면 전원 상승 뒤
     최대 60초 동안 VCSEC 탑승 상태만 확인한다(연결 최대 2회, 확인 간격 2초).
     첫 미탑승·미확인 응답이나 일시 오류 뒤에도 남은 시간 안에서 확인하고,
@@ -48,6 +53,8 @@
     인과관계는 아직 실차 A/B 미확인이므로 직접 잠금 명령 버그로 단정하지 않는다.
 - **[MUST]** 보호 모드에서 10분 이상 전원이 끊겼다 복귀하면 첫 신선한 VCSEC 응답을 새 탑승
   세션으로 판정한다. 10분 미만은 기존 세션을 이어가 탑승 중 안심운전 재실행을 막는다.
+  - why: 짧은 전원 복귀를 새 탑승으로 오판하면 안내가 중복 실행된다.
+  - ✅ `app/src/main/java/com/wemade/teslamacro/data/poll/StatePoller.kt`의 전원 복귀 판정
 
 ## 도메인 · 요청 규율
 
@@ -61,8 +68,10 @@
 - 도메인 2개: **VCSEC**(잠금/개폐 — 차가 자는 중에도 동작) / **INFOTAINMENT**(공조/시트 — 차가 깨어 있어야) — `tesla-ble/src/main/java/com/wemade/teslable/TeslaClient.kt:100`
 - **[NEVER]** BLE 요청을 병렬로 보내지 않는다 — requestLock 직렬화가 응답 매칭의 유일한 안전장치
   - why: VCSEC 응답엔 request_uuid가 비어 옴. `matchesRequest`가 빈 uuid를 무조건 매칭으로 처리하므로(`TeslaClient.kt:271`), in-flight 요청이 둘이면 응답이 뒤바뀐다
+  - ✅ `tesla-ble/src/main/java/com/wemade/teslable/TeslaClient.kt`의 `requestLock`
 - **[NEVER]** 프로토콜 정답 벡터(루트 `ARCHITECTURE.md` 고정 목록)와 `ProtocolVectorTest.kt` 기대값을 바꾸지 않는다
   - why: 테슬라 공식 규격 벡터. 틀리면 코드가 틀린 것
+  - ✅ `tesla-ble/src/test/java/com/wemade/teslable/crypto/ProtocolVectorTest.kt`의 기대값 유지
 
 ## 등록(카드키) 흐름
 
@@ -70,6 +79,7 @@
   - why: 전송 성공을 완료로 치면 태그 안내 전에 화면이 넘어가는 버그가 실제로 있었음
   - ✅ `app/src/main/java/com/wemade/teslamacro/feature/pairing/PairingViewModel.kt:227`
 - **[MUST]** VIN 저장(isPaired)과 키 등록 완료(isEnrolled)는 별개 플래그 — VIN은 등록 첫 단계에서 저장된다
+  - why: VIN 입력만으로는 카드키 핸드셰이크가 완료되지 않는다.
   - ✅ `app/src/main/java/com/wemade/teslamacro/data/settings/SettingsStore.kt:29`
 
 ## 실차 사실 (2025 Model Y Juniper 검증)
@@ -84,6 +94,7 @@
 | 거치 문 열림 매크로 전원 복귀 후 60초 감시(0.9.54) | ⚠️ 실차 미확인 — 늦은 문 열림·위치 조건·네이버 실행 로그 확인 필요 |
 | 문 순서·늦은 착석·GPS/예보 비동기 확인·과거 위치 차단(0.9.55) | ⚠️ 실차 미확인 — 로컬 엔진/폴러 회귀 테스트 통과, 실제 문 감지와 지도 화면 표시 확인 필요 |
 | 사용 모드별 휴대폰 키 간섭 방지(빈 차 확인 후 GATT 종료) | ⚠️ 실차 미확인 — 거치/휴대 모드 설정 후 이탈 잠금 A/B 필요 |
+| 차량 변경 시 VIN·BLE 주소 원자 저장, 이전 차량 연결 재사용 방지·페어링 취소(0.9.126) | 실차 미확인 — 저장 상태 전환은 로컬 검증, 차량 검색·직접 연결·카드키 승인 중 취소는 실차 확인 필요 |
 
 - 실차 연결은 아직 BLE이므로 **차 근처(~수십 m)에서만** 동작한다.
   음성/바로가기 단일 명령은 토큰 등록 후 Fleet를 선택할 수 있다. 직접 조작·자동 매크로·폴링은 BLE를 유지한다.
@@ -92,8 +103,8 @@
   경로는 전송 전에 한 번만 고르며 실패 뒤 다른 경로로 재전송하지 않는다. 연결 해제 경합은 기존 BLE 재연결·유효시간을 따른다.
   Fleet는 서버 대기열을 사용하며 자동 깨우기/서버 취소는 지원하지 않는다. 접수 뒤에는 결과 확인만 중단한다.
   BLE 우선 선택과 진동 모드 확인음은 로컬 검증 대상이며 실제 차량·스피커·진동 출력은 사용자 로그 전까지 미확인이다.
-  토큰 저장·전송 계약 및 미검증 안전 조건은 [FLEET_QUEUE_PREP.md](tasks/FLEET_QUEUE_PREP.md)를 따른다.
-  서버는 `https://tesla.choondoggy.com`, 구현 범위·남은 계약·효과음 정책은 [FLEET_CLIENT.md](tasks/FLEET_CLIENT.md)를 따른다.
+  토큰 저장·전송 계약 및 미검증 안전 조건은 [FLEET_QUEUE_PREP.md](../tasks/FLEET_QUEUE_PREP.md)를 따른다.
+  서버는 `https://tesla.choondoggy.com`, 구현 범위·남은 계약·효과음 정책은 [FLEET_CLIENT.md](../tasks/FLEET_CLIENT.md)를 따른다.
 - 좌석 통풍/열선 상태는 차에서 읽을 수 없다 → `SeatStore`에 클라 저장, 통풍/열선은 상호배타 토글(반대 모드 끄는 명령 동시 전송), 운전석·동승석은 통합 컨트롤 — `app/src/main/java/com/wemade/teslamacro/feature/dashboard/DashboardViewModel.kt:152`
 
 ## 좌석 기본 자동화 (0.9.70)

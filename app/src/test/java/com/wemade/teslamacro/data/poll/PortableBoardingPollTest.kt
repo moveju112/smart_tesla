@@ -315,6 +315,50 @@ class PortableBoardingPollTest {
         fixture.poller.stop()
     }
 
+    /** 주차 중 차가 깨어 있어 전원이 유지돼도 빈 차 재확인이 2분마다 끝없이 이어지지 않는다. */
+    @Test fun mountedDestinationRecoveryBacksOffWhileCarStaysEmpty() = runTest {
+        val fixture = fixture(mode = DeviceMode.MOUNTED, autoStart = false)
+        fixture.settings.setDestinationReceiveEnabled(true)
+        fixture.gateway.onRead = { fixture.snapshot(false) }
+        fixture.start()
+        advanceTimeBy(10 * 60_000L)
+        runCurrent()
+        val early = fixture.gateway.connections
+        assertTrue("처음 10분은 기존 간격으로 재확인해야 한다: $early", early >= 5)
+        advanceTimeBy(3 * 60 * 60_000L)
+        runCurrent()
+        val idle = fixture.gateway.connections - early
+        // 고정 2분 간격이면 3시간에 90번 접속한다. 최대 15분 휴지면 15번을 넘지 않는다.
+        assertTrue("빈 차 재확인이 줄지 않았다: $idle", idle <= 15)
+        assertEquals(0, fixture.boardings)
+        assertEquals(LinkState.Idle, fixture.gateway.linkState.value)
+        // 늘어난 간격에서도 늦은 탑승은 최대 휴지 + 확인 창 안에 잡는다.
+        fixture.gateway.onRead = { fixture.snapshot(true) }
+        advanceTimeBy(16 * 60_000L)
+        runCurrent()
+        assertEquals(1, fixture.boardings)
+        fixture.poller.stop()
+    }
+
+    /** 전원이 다시 들어오면 늘어난 휴지를 버리고 처음 간격으로 재확인한다. */
+    @Test fun mountedDestinationRecoveryBackoffResetsOnPowerReconnect() = runTest {
+        val fixture = fixture(mode = DeviceMode.MOUNTED, autoStart = false)
+        fixture.settings.setDestinationReceiveEnabled(true)
+        fixture.gateway.onRead = { fixture.snapshot(false) }
+        fixture.start()
+        advanceTimeBy(2 * 60 * 60_000L)
+        runCurrent()
+        fixture.poller.setVehiclePowerConnected(false)
+        runCurrent()
+        fixture.poller.setVehiclePowerConnected(true)
+        runCurrent()
+        val before = fixture.gateway.connections
+        advanceTimeBy(5 * 60_000L)
+        runCurrent()
+        assertTrue("전원 재연결 뒤 간격이 초기화되지 않았다", fixture.gateway.connections - before >= 2)
+        fixture.poller.stop()
+    }
+
     /** 블루투스가 끝내 준비되지 않아도 원래 60초 마감 뒤에는 늦은 수신을 시도하지 않는다. */
     @Test fun destinationBluetoothReadinessExpiresAtOriginalDeadline() = runTest {
         val fixture = fixture(autoStart = false)

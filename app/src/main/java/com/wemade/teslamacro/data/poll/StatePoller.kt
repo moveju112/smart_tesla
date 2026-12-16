@@ -94,6 +94,9 @@ class StatePoller(
     /** 거치 기기의 목적지 수신만 확인 창 사이에 휴지 시간을 두고 복구한다. */
     private val destinationRecoveryAt = java.util.concurrent.atomic.AtomicLong(0L)
 
+    /** 착석 없이 끝난 연속 확인 창 수. 휴지 길이를 정하고 전원 변화·착석 확인에서 초기화한다. */
+    private val destinationRecoveryStreak = java.util.concurrent.atomic.AtomicInteger(0)
+
     /** 사용자가 끊기 버튼을 누르면 다음 명시적 사용 전까지 자동 재연결을 막는다. */
     private val manualConnectionPause = java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -560,6 +563,8 @@ class StatePoller(
             // 취소된 조회의 착석값이 연결 유지 사유로 남지 않도록 검증 뒤에만 반영한다.
             _snapshot.value = observed
             latestReading.value = current
+            // 병합된 옛 착석값이 아닌 이번 VCSEC 응답으로만 휴지를 초기화한다.
+            if (observedPresence == true) destinationRecoveryStreak.set(0)
 
             // 현재 응답으로 덮기 전에 직전 확인값의 유효시간을 판정한다.
             // 오래 끊긴 뒤의 true는 새 탑승이고, 주행 중 짧은 재연결의 true는 기존 탑승이다.
@@ -693,6 +698,7 @@ class StatePoller(
         if (connected) {
             if (!wasConnected) {
                 destinationRecoveryAt.set(0L)
+                destinationRecoveryStreak.set(0)
                 vehiclePowerWakeCheck.set(VehiclePowerWakeCheck(now()))
                 manualConnectionPause.set(false)
             }
@@ -710,6 +716,7 @@ class StatePoller(
             }
         } else {
             destinationRecoveryAt.set(0L)
+            destinationRecoveryStreak.set(0)
             vehiclePowerWakeCheck.set(null)
             // 동일한 해제 방송이 반복돼도 최초 시각을 지킨다. 매번 갱신하면 실제 하차가
             // 오래 이어져도 마지막 방송 기준 10분을 못 채워 다음 탑승을 놓칠 수 있다
@@ -724,8 +731,9 @@ class StatePoller(
     /** 완료한 요청만 비워 전원 재연결로 만들어진 새 확인 창을 보존한다. */
     private fun finishPowerWakeCheck(check: VehiclePowerWakeCheck, reason: String) {
         if (vehiclePowerWakeCheck.compareAndSet(check, null)) {
-            destinationRecoveryAt.set(now() + 60_000L)
-            com.wemade.teslable.DiagLog.add("전원 상승 탑승 확인 종료 — $reason")
+            val restMillis = destinationRecoveryRestMillis(destinationRecoveryStreak.getAndIncrement())
+            destinationRecoveryAt.set(now() + restMillis)
+            com.wemade.teslable.DiagLog.add("전원 상승 탑승 확인 종료 — $reason · 다음 확인 ${restMillis / 1_000L}초 뒤")
         }
     }
 
@@ -1123,6 +1131,20 @@ internal class VehiclePowerWakeCheck(startedAtMillis: Long) {
         connectionAttempts = (connectionAttempts - 1).coerceAtLeast(0)
     }
 }
+
+/**
+ * 거치 목적지 수신의 빈 차 재확인 휴지. 처음 5번(약 10분)은 늦은 탑승을 놓치지 않게 60초로 두고,
+ * 그 뒤엔 2·4·8분으로 늘려 15분에서 멈춘다. 주차 중 업데이트 다운로드·감시 모드로 차가 깨어 있으면
+ * USB 전원이 계속 들어와, 고정 60초면 BLE·인포테인먼트 접속이 2분마다 끝없이 반복된다(실차 44시간 관측).
+ */
+internal fun destinationRecoveryRestMillis(emptyChecks: Int): Long {
+    if (emptyChecks < DESTINATION_RECOVERY_FAST_CHECKS) return 60_000L
+    val doublings = (emptyChecks - DESTINATION_RECOVERY_FAST_CHECKS + 1).coerceAtMost(4)
+    return (60_000L shl doublings).coerceAtMost(DESTINATION_RECOVERY_MAX_REST_MILLIS)
+}
+
+private const val DESTINATION_RECOVERY_FAST_CHECKS = 5
+private const val DESTINATION_RECOVERY_MAX_REST_MILLIS = 15L * 60_000L
 
 /** 연결을 유지하거나 놓는 정확한 이유. 진단 로그와 단위 테스트가 같은 판정을 공유한다. */
 internal enum class VehicleConnectionReason(val keep: Boolean, val label: String) {

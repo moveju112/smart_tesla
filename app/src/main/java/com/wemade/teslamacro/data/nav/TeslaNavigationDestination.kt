@@ -140,6 +140,8 @@ internal fun naverGuidanceRouteDestination(entries: List<NavigationScreenText>):
     return teslaDestinationFromScreen("com.nhn.android.nmap", entries.filter { it.top in close.top..bottom })
 }
 
+private val NAVER_ROUTE_MODE_TAB = Regex("^(대중교통|자동차|도보|자전거|택시)(\\s.*)?$")
+
 /** 내비별 고정 화면 영역에서 도착지를 읽으며 출발지와 입력 자리표시자는 제외한다. */
 internal fun teslaDestinationFromScreen(packageName: String, entries: List<NavigationScreenText>): String? =
     readTeslaDestinationFromScreen(packageName, entries).destination
@@ -166,7 +168,11 @@ internal fun readTeslaDestinationFromScreen(packageName: String, entries: List<N
     // 도착지 아래 별도 출입구 행(응급실입구 등 장소마다 다른 이름)은 행 전체를 뺀다.
     // 구형 화면처럼 출입구 버튼이 도착지와 같은 행이면 그 행이 유일한 후보라 그대로 둔다.
     val entranceRows = entries.filter { it.text.trim() in setOf("출입구 변경", "출입구 선택") }.map { it.top }.toSet()
-    val fields = allFields.filter { it.top !in entranceRows }.ifEmpty { allFields }
+    // 네이버 6.14.0.12부터 출발·도착 칸 아래 이동수단 탭 행(대중교통·자동차·도보·자전거, 선택 탭은 소요 시간 포함)이
+    // 같은 영역에 들어와 후보가 6개가 됐다(2026-12-20 실차 덤프). 탭 이름이 한 행에 둘 이상일 때만 행 전체를 빼 같은 이름의 장소는 남긴다.
+    val modeTabRows = entries.groupBy { it.top }
+        .filterValues { row -> row.count { NAVER_ROUTE_MODE_TAB.matches(it.text.trim()) } >= 2 }.keys
+    val fields = allFields.filter { it.top !in entranceRows && it.top !in modeTabRows }.ifEmpty { allFields }
     // 도착 라벨이 노출된 화면은 그 행만 읽고, 라벨 없는 구형 화면은 출발·도착 두 필드일 때만 허용한다.
     val destinationLabel = entries.firstOrNull { it.text.trim() == "도착" }
     if (destinationLabel != null) {

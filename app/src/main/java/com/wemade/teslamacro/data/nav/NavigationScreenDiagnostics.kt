@@ -73,7 +73,7 @@ private val SCREEN_LABELS = setOf(
     "내비게이션 - 안내 중", "안심주행", "출입구 변경", "출입구 선택", "출발지와 도착지 바꾸기", "경유지 추가",
     "출발지 도착지 전환", "닫기", "더보기", "입구", "출구", "안내시작", "안내종료", "나중에 출발", "지도", "검색",
     "음성 검색", "내 위치 보기", "실시간 추천", "경로 옵션", "뒤로", "뒤로 가기", "저장", "공유", "전화", "출발지", "도착지",
-    "Enter destination", "Enter starting point", "Enter stop",
+    "Enter destination", "Enter starting point", "Enter stop", "대중교통", "자동차", "도보", "자전거", "택시",
 )
 private val ARRIVAL = Regex("^(오전|오후)?\\s*\\d{1,2}:\\d{2}\\s*([AaPp]\\.?[Mm]\\.?)?$")
 private val DISTANCE = Regex("^\\d+(\\.\\d+)?\\s*(m|km)$")

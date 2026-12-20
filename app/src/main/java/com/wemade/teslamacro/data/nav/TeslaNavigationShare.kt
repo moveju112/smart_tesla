@@ -30,6 +30,7 @@ internal class TeslaNavigationShare(
     private val notify: suspend (String) -> Unit = { message ->
         withContext(Dispatchers.Main) { Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
     },
+    private val clock: () -> Long = SystemClock::elapsedRealtime,
 ) {
     private val tracker = TeslaNavigationDestination()
     private val lock = Mutex()
@@ -53,16 +54,18 @@ internal class TeslaNavigationShare(
         if (!enabled()) return@withLock
         val guiding = isTeslaNavigationGuidance(packageName, title, text)
         val known = tracker.activeKey(packageName) == key
-        val destination = tracker.notification(packageName, key, title, text, SystemClock.elapsedRealtime())
+        val destination = tracker.notification(packageName, key, title, text, clock())
         if (destination != null) {
             DiagLog.add("테슬라 내비 연동 — 안내 알림 감지 · 목적지 확인")
+            if (!known) environment(packageName)
             resolve(destination, packageName, tracker.activeKey(packageName).orEmpty())
         } else if (guiding && !known) {
             DiagLog.add("테슬라 내비 연동 — 안내 알림 감지 · 화면 목적지 대기")
+            environment(packageName)
             awaitScreen(packageName, key)
-        } else if (guiding && source == null && SystemClock.elapsedRealtime() - repeatedAt > 30_000) {
+        } else if (guiding && source == null && clock() - repeatedAt > 30_000) {
             // 대기 없이 같은 안내 알림만 갱신되는 경우를 기록해 재시작 미감지를 구분한다.
-            repeatedAt = SystemClock.elapsedRealtime()
+            repeatedAt = clock()
             DiagLog.add("테슬라 내비 연동 — 같은 안내 알림 갱신 · 새 안내로 보지 않음")
         } else if (!guiding && ignored != text) {
             ignored = text
@@ -75,14 +78,14 @@ internal class TeslaNavigationShare(
     private fun awaitScreen(packageName: String, key: String) {
         invalidate("새 길안내 수신")
         source = packageName to key
-        startedAt = SystemClock.elapsedRealtime()
+        startedAt = clock()
         val id = revision
         resolution = scope.launch {
             kotlinx.coroutines.delay(5_000)
             lock.withLock {
                 if (id != revision || !enabled() || !fresh()) return@withLock
                 // 자동 전환은 화면이 알림보다 먼저 온다. 대기 시간 안의 직전 관측도 인정하되 오래된 모드는 재사용하지 않는다.
-                if (packageName == NAVER && naverMode?.takeIf { it.first >= startedAt - 5_000 }?.second == NaverGuidanceMode.SAFE_DRIVE) {
+                if (packageName == NAVER && naverMode?.takeIf { it.first >= startedAt - SAFE_DRIVE_CARRY_MILLIS }?.second == NaverGuidanceMode.SAFE_DRIVE) {
                     tracker.safeDrive(NAVER)
                     pendingNaverDestination = null
                     safeDrive = true
@@ -90,20 +93,28 @@ internal class TeslaNavigationShare(
                     return@withLock
                 }
                 DiagLog.add("테슬라 내비 연동 — 화면 목적지 없음 · 찾지 못함 알림")
-                notFound()
+                notFound("안내 시작 후 5초 화면 목적지 없음", packageName)
             }
         }
     }
 
     /** 입력창 없이 짧은 토스트만 띄우고 대기 상태는 유지해 늦게 판독된 목적지는 계속 공유한다. */
-    private fun notFound() {
+    private fun notFound(reason: String, packageName: String?, screen: Boolean = true) {
+        // 재현 기회가 적어 실패 순간의 환경과 직전 화면 구조를 함께 남긴다. 화면과 무관한 주소 조회 실패는 환경만 남긴다.
+        environment(packageName)
+        if (screen) NavigationScreenDiagnostics.dump(clock(), reason)
         scope.launch { notify(NOT_FOUND_MESSAGE) }
+    }
+
+    /** 앱 업데이트 전후 화면 변경을 구분하도록 내비 버전·화면·잠금 상태를 남긴다. */
+    private fun environment(packageName: String?) {
+        DiagLog.add("테슬라 내비 연동 — 환경 · ${navigationLaunchEnvironment(context, packageName)}")
     }
 
     // 네이버 화면 모드 기록 (안심주행 대기 중 길안내 화면 -> 새 안내로 목적지 결합·입력)
     /** 안심주행 중 도착지를 정하면 같은 알림이 이어지므로 화면에 도착 시각이 나타난 순간을 새 안내 시작으로 본다. */
     suspend fun naverScreen(mode: NaverGuidanceMode?) = lock.withLock {
-        val now = SystemClock.elapsedRealtime()
+        val now = clock()
         if (naverMode?.second != mode) {
             DiagLog.add("테슬라 내비 연동 — 네이버 화면 모드 ${mode?.name ?: "미확인"}")
         }
@@ -137,14 +148,14 @@ internal class TeslaNavigationShare(
         else {
             startedAt = now
             DiagLog.add("테슬라 내비 연동 — 화면 목적지 없음 · 찾지 못함 알림")
-            notFound()
+            notFound("안심주행 중 길안내 전환 · 최근 화면 목적지 없음", NAVER)
         }
     }
 
     /** 화면만 고르는 동작은 전송하지 않고 안내 시작이 확인됐을 때만 공유한다. */
     suspend fun screen(packageName: String, destination: String) = lock.withLock {
         if (!enabled()) return@withLock
-        tracker.screen(packageName, destination, SystemClock.elapsedRealtime(),
+        tracker.screen(packageName, destination, clock(),
             reserveForGuidance = packageName != NAVER || !safeDrive
         )?.let { resolve(it, packageName, tracker.activeKey(packageName).orEmpty()) }
     }
@@ -170,12 +181,12 @@ internal class TeslaNavigationShare(
     fun routeDistance(meters: Int?, destination: String) {
         val normalized = TeslaNavigationDestination.normalize(destination)
         routeObservation = if (meters != null && meters in 1..1_000_000 && normalized != null)
-            RouteDistanceObservation(normalized, SystemClock.elapsedRealtime(), meters) else null
+            RouteDistanceObservation(normalized, clock(), meters) else null
     }
 
     /** 최근 관측이어도 다른 목적지의 거리이면 후보 선택에 쓰지 않는다. */
     private fun routeBound(destination: String): Int? = routeObservation?.takeIf {
-        it.destination == destination && SystemClock.elapsedRealtime() - it.observedAt in 0..60_000
+        it.destination == destination && clock() - it.observedAt in 0..60_000
     }?.meters
 
     /** 진단 기록을 안내 중으로 한정하기 위해 해당 내비의 안내 알림이 살아 있는지 알려준다. */
@@ -229,7 +240,7 @@ internal class TeslaNavigationShare(
         }
         invalidate("새 길안내 수신")
         source = packageName to key
-        startedAt = SystemClock.elapsedRealtime()
+        startedAt = clock()
         val id = revision
         val testRequest = settingsStore.settings.first().teslaNavigationTestMode
         resolution = scope.launch { findCandidates(id, query, testRequest, routeMeters) }
@@ -261,14 +272,14 @@ internal class TeslaNavigationShare(
             lock.withLock {
                 if (id == revision && enabled() && fresh()) {
                     DiagLog.add("테슬라 내비 연동 — 주소 조회 실패 · 찾지 못함 알림")
-                    notFound()
+                    notFound("주소 조회 실패", source?.first, screen = false)
                 }
             }
         }
     }
 
     /** 오래 방치한 선택은 현재 주행의 목적지로 재사용하지 않는다. */
-    private fun fresh(): Boolean = SystemClock.elapsedRealtime() - startedAt in 0..300_000
+    private fun fresh(): Boolean = clock() - startedAt in 0..300_000
 
     // 테스트 모드 결과 표시 (보냈을 목적지 -> 보조창)
     /** 실제 공유 대신 테슬라로 보냈을 주소·좌표를 같은 보조창에 남겨 안내 종료·닫기 전까지 확인하게 한다. */
@@ -316,4 +327,6 @@ internal class TeslaNavigationShare(
 }
 
 private const val NAVER = "com.nhn.android.nmap"
+// 자동 안심주행은 화면 판정이 안내 알림보다 실측 8.8~9.4초 먼저 왔다(2026-12-14·16·19·20). 그 사이 다른 모드가 판독되면 갱신되므로 이 창은 오래된 기록만 거른다.
+private const val SAFE_DRIVE_CARRY_MILLIS = 30_000L
 internal const val NOT_FOUND_MESSAGE = "목적지를 찾지 못했어요"

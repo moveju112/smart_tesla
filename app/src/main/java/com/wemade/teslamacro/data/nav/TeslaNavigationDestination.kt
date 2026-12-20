@@ -104,7 +104,8 @@ internal class TeslaNavigationDestination {
     }
 }
 
-internal data class NavigationScreenText(val text: String, val top: Int, val left: Int, val isButton: Boolean = false)
+internal data class NavigationScreenText(val text: String, val top: Int, val left: Int, val isButton: Boolean = false,
+                                         val viewId: String? = null)
 
 /** 실제 안내 판정을 공유해 테스트 보조창도 검색·안심주행 알림에는 뜨지 않게 한다. */
 internal fun isTeslaNavigationGuidance(packageName: String, title: String, text: String): Boolean = when (packageName) {
@@ -140,17 +141,24 @@ internal fun naverGuidanceRouteDestination(entries: List<NavigationScreenText>):
 }
 
 /** 내비별 고정 화면 영역에서 도착지를 읽으며 출발지와 입력 자리표시자는 제외한다. */
-internal fun teslaDestinationFromScreen(packageName: String, entries: List<NavigationScreenText>): String? {
+internal fun teslaDestinationFromScreen(packageName: String, entries: List<NavigationScreenText>): String? =
+    readTeslaDestinationFromScreen(packageName, entries).destination
+
+/** 실차 재현 기회가 적어 판독 실패가 어느 규칙에서 났는지 장소 글자 없이 사유로 남긴다. */
+internal data class ScreenDestinationRead(val destination: String?, val reason: String)
+
+internal fun readTeslaDestinationFromScreen(packageName: String, entries: List<NavigationScreenText>): ScreenDestinationRead {
     if (packageName == "com.locnall.KimGiSa") {
-        return entries.firstNotNullOfOrNull { entry ->
+        val found = entries.firstNotNullOfOrNull { entry ->
             Regex("^출발\\s+.+?,\\s*도착\\s+(.+)$").matchEntire(entry.text.trim())
                 ?.groupValues?.get(1)?.let(TeslaNavigationDestination::normalize)
         }
+        return ScreenDestinationRead(found, if (found == null) "출발·도착 문구 없음" else "읽음")
     }
-    if (packageName != "com.nhn.android.nmap") return null
+    if (packageName != "com.nhn.android.nmap") return ScreenDestinationRead(null, "지원하지 않는 내비")
     val placeholders = setOf("도착지 입력", "출발지 입력", "경유지 입력", "Enter destination", "Enter starting point", "Enter stop", "目的地入力", "出発地入力", "経由地入力", "输入目的地", "输入出发地", "输入经由地")
     // 도착지가 비어 있으면 출발지를 마지막 필드라고 오인하지 않는다.
-    if (entries.any { it.text.trim() in setOf("도착지 입력", "Enter destination", "目的地入力", "输入目的地") }) return null
+    if (entries.any { it.text.trim() in setOf("도착지 입력", "Enter destination", "目的地入力", "输入目的地") }) return ScreenDestinationRead(null, "도착지 칸 비어 있음")
     val boundary = entries.filter { it.text.trim() in placeholders }.minOfOrNull { it.top }
     val allFields = entries.filter { !it.isButton && (boundary == null || it.top < boundary) }
         .sortedWith(compareBy<NavigationScreenText> { it.top }.thenBy { it.left })
@@ -161,7 +169,14 @@ internal fun teslaDestinationFromScreen(packageName: String, entries: List<Navig
     val fields = allFields.filter { it.top !in entranceRows }.ifEmpty { allFields }
     // 도착 라벨이 노출된 화면은 그 행만 읽고, 라벨 없는 구형 화면은 출발·도착 두 필드일 때만 허용한다.
     val destinationLabel = entries.firstOrNull { it.text.trim() == "도착" }
-    if (destinationLabel != null) return fields.filter { it.top == destinationLabel.top }.map { it.text }.distinct().singleOrNull()
+    if (destinationLabel != null) {
+        val row = fields.filter { it.top == destinationLabel.top }.map { it.text }.distinct()
+        return ScreenDestinationRead(row.singleOrNull(), if (row.size == 1) "읽음" else "도착 행 글자 ${row.size}개")
+    }
     val values = fields.map { it.text }.distinct()
-    return values.takeIf { it.size <= 2 }?.lastOrNull()
+    return when {
+        values.isEmpty() -> ScreenDestinationRead(null, "후보 글자 없음")
+        values.size > 2 -> ScreenDestinationRead(null, "라벨 없는 후보 ${values.size}개(최대 2)")
+        else -> ScreenDestinationRead(values.last(), "읽음")
+    }
 }

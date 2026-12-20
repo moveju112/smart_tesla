@@ -9,11 +9,12 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import com.wemade.teslamacro.TeslaMacroApplication
+import com.wemade.teslamacro.data.nav.NavigationScreenDiagnostics
 import com.wemade.teslamacro.data.nav.NavigationScreenText
 import com.wemade.teslamacro.data.nav.naverDistanceMeters
 import com.wemade.teslamacro.data.nav.naverGuidanceMode
 import com.wemade.teslamacro.data.nav.naverGuidanceRouteDestination
-import com.wemade.teslamacro.data.nav.teslaDestinationFromScreen
+import com.wemade.teslamacro.data.nav.readTeslaDestinationFromScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -79,12 +80,18 @@ class TeslaNavigationAccessibilityService : AccessibilityService() {
                 val visited = intArrayOf(0)
                 try { nodes.forEach { collectTexts(it, entries, visited, 0) } }
                 finally { nodes.forEach { it.recycle() } }
-                val destination = teslaDestinationFromScreen(packageName, entries)
+                val read = readTeslaDestinationFromScreen(packageName, entries)
+                val destination = read.destination
                 // 판독 결과가 바뀔 때만 기록해 실기기 로그로 화면 영역·파서 실패를 구분한다.
+                // 실패 문구는 구버전 원문 로그용 업로드 가림 표식("판독 실패")과 겹치지 않게 해 사유가 서버에 남게 한다.
                 val summary = when {
                     destination != null -> "화면 목적지 읽음"
                     nodes.isEmpty() -> "화면 목적지 영역 없음"
-                    else -> "화면 목적지 판독 실패 · 항목 ${entries.size}개"
+                    else -> "화면 목적지 미판독 · 사유=${read.reason} · 항목 ${entries.size}개"
+                }
+                if (nodes.isNotEmpty()) {
+                    NavigationScreenDiagnostics.rememberRegion(now, "$viewId ${if (destination != null) "읽음" else "미판독"}", entries)
+                    if (destination == null) NavigationScreenDiagnostics.failedRead(viewId, read.reason, entries)
                 }
                 // 같은 결과도 30초가 지나면 다시 기록해 재시도 때 화면을 다시 읽었는지 구분한다.
                 if (summary != lastSummary || now - lastSummaryAt > 30_000) {
@@ -98,8 +105,11 @@ class TeslaNavigationAccessibilityService : AccessibilityService() {
                 }
                 // 자동 안심주행은 화면이 알림보다 먼저 바뀌므로 알림 활성 여부로 판독을 막지 않는다.
                 if (packageName == "com.nhn.android.nmap") {
-                    val screen = screenTexts(root)
+                    val viewIds = linkedSetOf<String>()
+                    val screen = screenTexts(root, viewIds)
                     val mode = naverGuidanceMode(screen)
+                    // 목적지 영역 이름이 바뀌어도 원인을 알 수 있게 전체 화면의 view id와 배치를 함께 보관한다.
+                    NavigationScreenDiagnostics.rememberScreen(now, "전체 화면 · 모드=${mode?.name ?: "미확인"}", screen, viewIds)
                     val guiding = app.container.teslaNavigationShare.guiding(packageName)
                     if (windowChanged) logWhileGuiding(packageName, "안내 중 화면 전환")
                     // 안내 중 목적지 변경 (경로 미리보기 판독 -> 미리보기·확인창이 사라지고 안내 재개 -> 공유)
@@ -140,17 +150,19 @@ class TeslaNavigationAccessibilityService : AccessibilityService() {
 
     // 전체 창 글자 수집 (넓이 우선 -> 최대 400칸 -> 자식 즉시 반환)
     /** 경로 판독에 필요한 글자만 메모리에서 사용하고 원문 진단 덤프는 만들지 않는다. */
-    private fun screenTexts(root: AccessibilityNodeInfo): List<NavigationScreenText> {
+    private fun screenTexts(root: AccessibilityNodeInfo, viewIds: MutableSet<String>): List<NavigationScreenText> {
         val items = mutableListOf<NavigationScreenText>()
         val nodes = java.util.ArrayDeque<Pair<AccessibilityNodeInfo, Int>>().apply { add(root to 0) }
         var visited = 0
         while (nodes.isNotEmpty() && visited++ < 400) {
             val (node, depth) = nodes.removeFirst()
             val texts = listOfNotNull(node.text, node.contentDescription).map { it.toString().trim() }.filter { it.isNotEmpty() }.distinct()
+            val id = shortViewId(node)
+            id?.let(viewIds::add)
             if (texts.isNotEmpty()) {
                 val bounds = Rect().also(node::getBoundsInScreen)
                 val button = node.className?.toString()?.endsWith("Button") == true
-                texts.forEach { items += NavigationScreenText(it, bounds.top, bounds.left, button) }
+                texts.forEach { items += NavigationScreenText(it, bounds.top, bounds.left, button, id) }
             }
             if (depth < 24) for (index in 0 until node.childCount.coerceAtMost(60)) node.getChild(index)?.let { nodes.add(it to depth + 1) }
             if (node !== root) node.recycle()
@@ -165,13 +177,16 @@ class TeslaNavigationAccessibilityService : AccessibilityService() {
         val bounds = Rect().also(node::getBoundsInScreen)
         listOfNotNull(node.text, node.contentDescription).map { it.toString() }.distinct().forEach {
             entries.add(NavigationScreenText(it, bounds.top, bounds.left,
-                node.className?.toString()?.endsWith("Button") == true))
+                node.className?.toString()?.endsWith("Button") == true, shortViewId(node)))
         }
         for (index in 0 until node.childCount.coerceAtMost(100)) {
             val child = node.getChild(index) ?: continue
             try { collectTexts(child, entries, visited, depth + 1) } finally { child.recycle() }
         }
     }
+
+    /** 리소스 이름은 화면 구조 진단에 쓰며 패키지 접두어는 길이만 차지해 뺀다. */
+    private fun shortViewId(node: AccessibilityNodeInfo): String? = node.viewIdResourceName?.substringAfter(":id/")
 
     /** 접근성 중단은 실행 동작으로 취급하지 않는다. */
     override fun onInterrupt() = Unit

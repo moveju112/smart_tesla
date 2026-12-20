@@ -60,6 +60,7 @@ Phone-first Android app, also for in-car tablets. BLE controls climate/seats/loc
 | Editing Fleet queue/command contract | [docs/tasks/FLEET_QUEUE_PREP.md](docs/tasks/FLEET_QUEUE_PREP.md) |
 | Editing offline camera alerts/road matching | [Offline safety](docs/ai-rules/tasks/OFFLINE_SAFETY.md) |
 | Reproducing camera false/missed alerts without a real drive | [Drive replay](docs/ai-rules/tasks/DRIVE_REPLAY.md) |
+| Diagnosing navigator → Tesla destination share (screen read, not-found) | [docs/tasks/TESLA_NAVIGATION_SHARE.md](docs/tasks/TESLA_NAVIGATION_SHARE.md) |
 
 ## File Layout
 

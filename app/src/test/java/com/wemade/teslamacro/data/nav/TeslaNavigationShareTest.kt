@@ -134,6 +134,36 @@ class TeslaNavigationShareTest {
         assertEquals(1, lookups)
     }
 
+    /** 실기기에서 안심주행 화면은 알림보다 약 9초 먼저 판독됐다. 이때 찾지 못함 알림을 띄우지 않고 30초 넘은 기록은 쓰지 않는다. */
+    @Test fun safeDriveSeenSecondsBeforeNotificationSuppressesNotFound() = runTest {
+        val context = paparazzi.context
+        val store = SettingsStore(context, PreferenceDataStoreFactory.create(scope = backgroundScope) {
+            temporary.newFolder().resolve("settings.preferences_pb")
+        })
+        store.setTeslaNavigationTestMode(true)
+        var now = 1_000_000L
+        val notices = mutableListOf<String>()
+        val share = TeslaNavigationShare(context, store, NaverNavigator(context), backgroundScope,
+            notify = { notices += it }, clock = { now })
+        share.naverScreen(NaverGuidanceMode.SAFE_DRIVE)
+        now += 9_400
+        share.notification(naver, "safe", "네이버 지도", "내비게이션 - 안내 중")
+        runCurrent()
+        now += 5_001
+        advanceTimeBy(5_001)
+        runCurrent()
+        assertTrue(notices.isEmpty())
+        share.clear()
+        share.naverScreen(NaverGuidanceMode.SAFE_DRIVE)
+        now += 31_000
+        share.notification(naver, "later", "네이버 지도", "내비게이션 - 안내 중")
+        runCurrent()
+        now += 5_001
+        advanceTimeBy(5_001)
+        runCurrent()
+        assertEquals(listOf(NOT_FOUND_MESSAGE), notices)
+    }
+
     @Test fun unknownScreenInvalidatesSafeDriveBeforeNotification() = runTest {
         val context = paparazzi.context
         val store = SettingsStore(context, PreferenceDataStoreFactory.create(scope = backgroundScope) {

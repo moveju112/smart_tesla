@@ -217,7 +217,6 @@ class PhoneScreenshotTest {
                         safeDrive = group == com.wemade.teslamacro.feature.settings.SettingsGroup.DRIVING,
                         autoStartNavigatorSafeDrive = group == com.wemade.teslamacro.feature.settings.SettingsGroup.DRIVING,
                         smartThingsEnabled = true,
-                        fleetApiEnabled = readyAutomation,
                         stealthCharging = true,
                         stealthMaxAmps = 13,
                         stealthScheduleEnabled = true,
@@ -229,10 +228,6 @@ class PhoneScreenshotTest {
                         unrestricted = false,
                         onOpenSettings = {},
                     ),
-                    onFleetApiEnabledChange = if (readyAutomation) { _ -> } else null,
-                    fleetCredentials = if (readyAutomation) com.wemade.teslamacro.feature.settings.FleetCredentialControls(
-                        com.wemade.teslamacro.feature.settings.FleetCredentialState(stored = true), {}, {}, {},
-                    ) else null,
                     smartThings = com.wemade.teslamacro.feature.settings.SmartThingsControls(
                         notificationAccessGranted = readyAutomation,
                         onEnabledChange = {},

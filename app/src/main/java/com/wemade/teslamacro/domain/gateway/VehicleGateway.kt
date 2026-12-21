@@ -29,8 +29,7 @@ class VehicleConnectionUnavailableException(message: String) : IllegalStateExcep
 /**
  * 차량과 통신하는 유일한 창구.
  *
- * 전송 수단을 숨기는 게 목적이다. 지금은 BLE 구현 하나뿐이지만,
- * 나중에 Fleet API 구현을 추가해도 화면과 매크로는 손대지 않는다.
+ * 전송 수단을 숨기는 게 목적이다. 차량 명령은 BLE로만 보낸다.
  */
 interface VehicleGateway {
 

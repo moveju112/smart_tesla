@@ -28,7 +28,6 @@ fun QuickActionRequestPanel(
     requests: List<QuickActionRequests.Request>,
     onCancel: (Long) -> Unit,
     onDismiss: (Long) -> Unit,
-    onStopObserving: (Long) -> Unit = {},
 ) {
     requests.firstOrNull { !it.active }?.let { request ->
         key(request.id) { ActionFeedback("${request.label} · ${request.message}", onDismiss = { onDismiss(request.id) }, useSnackbar = true) }
@@ -53,9 +52,6 @@ fun QuickActionRequestPanel(
                 }
                 if (request.canCancel) {
                     TButton(text = "취소", tone = ButtonTone.Ghost, small = true, fillWidth = false, onClick = { onCancel(request.id) })
-                } else if (request.canStopObserving) {
-                    TButton(text = "결과 확인 중단", tone = ButtonTone.Ghost, small = true, fillWidth = false,
-                        onClick = { onStopObserving(request.id) })
                 }
             }
         }

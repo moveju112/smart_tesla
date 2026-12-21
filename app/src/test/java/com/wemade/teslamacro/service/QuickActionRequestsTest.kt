@@ -27,7 +27,7 @@ class QuickActionRequestsTest {
         val finish = CompletableDeferred<Unit>()
         var confirmed = false
         val job = launch {
-            requests.trackWithFleetProgress("스마트싱스", dismissFinished = { confirmed }) { before, _, _ ->
+            requests.track("스마트싱스", dismissFinished = { confirmed }) { before ->
                 dispatch.await()
                 before()
                 finish.await()
@@ -49,9 +49,9 @@ class QuickActionRequestsTest {
     @Test
     fun `unconfirmed failed and expired requests remain visible`() = runTest {
         val requests = QuickActionRequests()
-        requests.trackWithFleetProgress("결과 미확인", dismissFinished = { false }) { before, _, _ -> before() }
-        requests.trackWithFleetProgress("실패", dismissFinished = { true }) { _, _, _ -> error("rejected") }
-        requests.trackWithFleetProgress("만료", dismissFinished = { true }) { _, _, _ ->
+        requests.track("결과 미확인", dismissFinished = { false }) { before -> before() }
+        requests.track("실패", dismissFinished = { true }) { _ -> error("rejected") }
+        requests.track("만료", dismissFinished = { true }) { _ ->
             CommandDeadline(100) { 100 }.check()
         }
         assertEquals(listOf(QuickActionRequests.Status.Finished, QuickActionRequests.Status.Failed,
@@ -64,7 +64,7 @@ class QuickActionRequestsTest {
         val requests = QuickActionRequests()
         val finish = CompletableDeferred<Unit>()
         val job = launch {
-            requests.trackWithFleetProgress("취소", dismissFinished = { true }) { _, _, _ ->
+            requests.track("취소", dismissFinished = { true }) { _ ->
                 withContext(NonCancellable) { finish.await() }
             }
         }

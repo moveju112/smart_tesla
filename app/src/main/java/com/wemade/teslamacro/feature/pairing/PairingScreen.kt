@@ -280,12 +280,11 @@ private fun OpenTeslaAppButton() {
  * VIN을 어떻게 다루는지 밝힌다.
  *
  * 차대번호는 민감한 식별정보다. 입력을 망설이지 않도록 필요한 약속만 한 줄로 밝힌다.
- * 로컬 차량 연결과 Fleet 명령 전송의 데이터 사용을 구분한다.
  */
 @Composable
 private fun VinPrivacyNotice() {
     Text(
-        text = "VIN은 차량 식별에 사용해요. Fleet API로 명령을 보내면 연동 서버에 전달돼요.",
+        text = "VIN은 차량 식별에 사용해요.",
         style = MaterialTheme.typography.bodySmall,
         color = T.InkMuted,
     )

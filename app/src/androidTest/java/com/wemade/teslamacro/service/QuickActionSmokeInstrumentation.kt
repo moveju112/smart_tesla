@@ -34,7 +34,7 @@ class QuickActionSmokeInstrumentation : Instrumentation() {
             val app = targetContext.applicationContext as TeslaMacroApplication
             runBlocking { withTimeout(30_000L) { app.ready.first { it } } }
             val settings = runBlocking { app.container.settingsStore.settings.first() }
-            check(settings.vin.isBlank() && !settings.isEnrolled && !settings.fleetApiEnabled) {
+            check(settings.vin.isBlank() && !settings.isEnrolled) {
                 "실차 설정이 없는 테스트 기기에서만 실행해야 합니다"
             }
             uiAutomation.serviceInfo = uiAutomation.serviceInfo.apply {

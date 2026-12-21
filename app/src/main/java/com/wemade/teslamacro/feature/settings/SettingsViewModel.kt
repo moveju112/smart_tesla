@@ -12,7 +12,6 @@ import com.wemade.teslamacro.data.update.AppUpdater
 import com.wemade.teslamacro.data.update.UpdateState
 import com.wemade.teslamacro.di.AppContainer
 import com.wemade.teslamacro.domain.model.VehicleSnapshot
-import com.wemade.teslamacro.data.fleet.statusMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -89,128 +88,6 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         changeSetting { container.settingsStore.setSmartThingsValiditySeconds(seconds) }
     }
 
-    private val mutableFleetCredentials = MutableStateFlow(FleetCredentialState(busy = true))
-    val fleetCredentials: StateFlow<FleetCredentialState> = mutableFleetCredentials.asStateFlow()
-    val fleetHistory = container.fleetHistory.entries
-
-    /** 표시한 토큰 처리 결과만 비워 같은 작업을 다시 실행해도 새 알림을 받을 수 있게 한다. */
-    fun clearFleetCredentialMessage() {
-        mutableFleetCredentials.value = mutableFleetCredentials.value.copy(message = null)
-    }
-
-    init {
-        viewModelScope.launch {
-            val stored = runCatching {
-                withContext(Dispatchers.IO) { container.fleetTokenStore.hasToken() }
-            }
-            val history = runCatching { withContext(Dispatchers.IO) { container.fleetHistory.load() } }
-            mutableFleetCredentials.value = stored.fold(
-                onSuccess = { FleetCredentialState(stored = it,
-                    message = if (history.isFailure) "Fleet 결과 기록을 읽지 못했어요" else null) },
-                onFailure = { FleetCredentialState(message = "토큰 저장 상태를 확인하지 못했어요 · 다시 시도해 주세요") },
-            )
-        }
-    }
-
-    /** 토큰 없는 상태에서 ON을 허용해 실행 가능한 것처럼 보이지 않게 한다. */
-    fun setFleetApiEnabled(enabled: Boolean) {
-        if (mutableFleetCredentials.value.busy) return
-        if (enabled && !mutableFleetCredentials.value.stored) {
-            mutableFleetCredentials.value = mutableFleetCredentials.value.copy(message = "사용자 API 토큰을 먼저 저장해 주세요")
-            return
-        }
-        changeSetting { container.settingsStore.setFleetApiEnabled(enabled) }
-    }
-
-    /** 입력 토큰은 상태/로그/백업에 넣지 않고 IO에서 즉시 암호화한다. */
-    fun saveFleetToken(token: String) = fleetCredentialOperation {
-        withContext(Dispatchers.IO) { container.fleetTokenStore.save(token) }
-        "토큰을 암호화 저장했어요 · 연결 확인 후 Fleet API를 켜 주세요"
-    }
-
-    /** 삭제와 함께 다음 요청의 Fleet 사용을 끈다. 이미 접수한 명령은 취소되지 않는다. */
-    fun deleteFleetToken() = fleetCredentialOperation {
-        container.settingsStore.setFleetApiEnabled(false)
-        withContext(Dispatchers.IO) { container.fleetTokenStore.clear() }
-        "토큰을 삭제하고 Fleet API를 껐어요 · 이미 접수된 명령은 취소되지 않아요"
-    }
-
-    /** 읽기 전용 차량 목록으로 현재 등록 차량 접근만 확인하며 깨우기/실차 명령은 보내지 않는다. */
-    fun checkFleetConnection() = fleetCredentialOperation {
-        val vin = container.settingsStore.settings.first().vin
-        require(vin.isNotBlank()) { "앱에 차량을 먼저 등록해 주세요" }
-        val vehicle = container.fleetCommands.vehicles().firstOrNull { it.vin == vin }
-        if (vehicle == null) "이 토큰에서 앱에 등록된 차량을 찾지 못했어요 · Tesla 계정 연결을 확인해 주세요"
-        else "연결 확인 완료 · 현재 등록 차량에 접근할 수 있어요 (깨우기·명령 전송 없음)"
-    }
-
-    /** Tesla 인증은 외부 브라우저에서 처리하고 돌아온 뒤 사용자가 차량 접근을 확인한다. */
-    fun connectFleetAccount() = fleetCredentialOperation {
-        val url = container.fleetCommands.startOAuth()
-        container.appContext.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))
-            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-        "Tesla 동의 후 앱으로 돌아와 연결 확인을 눌러 주세요"
-    }
-
-    /** 기록의 기존 ID만 GET하며 자동 재전송·완료 효과음·깨우기를 발생시키지 않는다. */
-    fun refreshFleetResult(requestKey: String) = fleetCredentialOperation {
-        val entry = container.fleetHistory.entries.value.firstOrNull { it.receipt.requestKey == requestKey }
-            ?: return@fleetCredentialOperation "조회할 기록이 없어요"
-        if (!entry.canRefresh) return@fleetCredentialOperation entry.receipt.statusMessage()
-        if (System.currentTimeMillis() < entry.refreshAfter) {
-            return@fleetCredentialOperation "서버 재조회 대기 중 · 잠시 후 다시 확인해 주세요"
-        }
-        val updated = container.fleetCommands.refresh(entry.receipt)
-        withContext(Dispatchers.IO) { container.fleetHistory.record(updated) }
-        updated.statusMessage()
-    }
-
-    /** 명시적인 버튼 입력만 기존 빠른 명령 서비스로 보내며 Fleet가 꺼졌으면 실행하지 않는다. */
-    fun runFleetQuickAction(action: String) {
-        if (mutableFleetCredentials.value.busy) return
-        viewModelScope.launch {
-            val current = container.settingsStore.settings.first()
-            if (!current.fleetApiEnabled || !mutableFleetCredentials.value.stored) {
-                mutableFleetCredentials.value = mutableFleetCredentials.value.copy(message = "토큰 저장 후 Fleet API를 켜 주세요")
-                return@launch
-            }
-            runCatching {
-                val command = checkNotNull(com.wemade.teslamacro.service.QuickActionActivity.ACTIONS[action])
-                com.wemade.teslamacro.data.fleet.fleetCommandBody(command, 5)
-                com.wemade.teslamacro.service.MacroService.runQuickAction(container.appContext, action, null)
-            }.onFailure {
-                mutableFleetCredentials.value = mutableFleetCredentials.value.copy(message = "명령을 시작하지 못했어요 · 앱 권한을 확인해 주세요")
-            }
-        }
-    }
-
-    /** 저장/삭제/조회 경합을 막고 화면에는 비밀값 없는 처리 결과만 남긴다. */
-    private fun fleetCredentialOperation(operation: suspend () -> String) {
-        if (mutableFleetCredentials.value.busy) return
-        mutableFleetCredentials.value = mutableFleetCredentials.value.copy(busy = true, message = null)
-        viewModelScope.launch {
-            try {
-                val message = operation()
-                mutableFleetCredentials.value = mutableFleetCredentials.value.copy(message = message)
-            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (_: Exception) {
-                mutableFleetCredentials.value = mutableFleetCredentials.value.copy(message = "처리하지 못했어요 · 토큰 형식, 차량 등록 및 서버 연결을 확인해 주세요")
-            } finally {
-                val stored = runCatching {
-                    withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
-                        container.fleetTokenStore.hasToken()
-                    }
-                }
-                mutableFleetCredentials.value = mutableFleetCredentials.value.copy(
-                    busy = false,
-                    stored = stored.getOrDefault(mutableFleetCredentials.value.stored),
-                    message = if (stored.isFailure) "토큰 저장 상태를 확인하지 못했어요 · 다시 시도해 주세요"
-                        else mutableFleetCredentials.value.message,
-                )
-            }
-        }
-    }
-
     /** OFF 저장을 먼저 끝내 늦은 이벤트가 실행을 시작하지 못하게 한다. */
     fun setTeslaNavigationShareEnabled(enabled: Boolean) {
         changeSetting {
@@ -234,7 +111,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    /** 공식 앱 공유에 사용할 로컬 실행 경로만 바꾸며 Fleet 설정은 건드리지 않는다. */
+    /** 공식 앱 공유에 사용할 로컬 실행 경로만 바꾼다. */
     fun setTeslaNavigationLaunchMode(value: String) {
         changeSetting { container.settingsStore.setTeslaNavigationLaunchMode(com.wemade.teslamacro.data.nav.TeslaNavigationLaunchMode.of(value)) }
     }

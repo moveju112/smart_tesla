@@ -488,7 +488,7 @@ class WirelessNavigationSmokeInstrumentation : Instrumentation() {
         }
     }
 
-    /** 백업·Fleet·명령 결과가 본문을 밀지 않고 닫기·재시도·자동 종료 뒤 한 번만 소비되는지 검사한다. */
+    /** 백업·명령 결과가 본문을 밀지 않고 닫기·재시도·자동 종료 뒤 한 번만 소비되는지 검사한다. */
     private suspend fun verifyActionFeedback(activity: com.wemade.teslamacro.MainActivity) {
         val originalInfo = uiAutomation.serviceInfo
         uiAutomation.serviceInfo = uiAutomation.serviceInfo.apply {
@@ -509,10 +509,6 @@ class WirelessNavigationSmokeInstrumentation : Instrumentation() {
                             when (mode.intValue) {
                                 0 -> com.wemade.teslamacro.feature.settings.BackupPanel(
                                     com.wemade.teslamacro.feature.settings.BackupControls({}, {}, message.value, consume))
-                                1 -> com.wemade.teslamacro.feature.settings.FleetApiPanel(false, {},
-                                    com.wemade.teslamacro.feature.settings.FleetCredentialControls(
-                                        com.wemade.teslamacro.feature.settings.FleetCredentialState(stored = true, message = message.value),
-                                        {}, {}, {}, consume))
                                 2 -> com.wemade.teslamacro.ui.component.ActionFeedback(message.value, consume, "다시 저장", { retried++ })
                                 3 -> com.wemade.teslamacro.ui.component.QuickActionRequestPanel(requests.value, {},
                                     { id -> requests.value = requests.value.filterNot { it.id == id } })
@@ -523,33 +519,20 @@ class WirelessNavigationSmokeInstrumentation : Instrumentation() {
                     }
                 }
             }
-            for (index in 0..1) {
-                sendStatus(0, Bundle().apply { putString("phase", "Checking feedback panel $index") })
-                runOnMainSync { mode.intValue = index }
-                awaitFeedbackText(if (index == 0) "내보내기" else "Fleet API", true)
-                sendStatus(0, Bundle().apply { putString("phase", "Showing feedback panel $index") })
+            run {
+                sendStatus(0, Bundle().apply { putString("phase", "Checking backup feedback panel") })
+                runOnMainSync { mode.intValue = 0 }
+                awaitFeedbackText("내보내기", true)
                 val before = android.graphics.Rect().also { feedbackNodes().first { it.text?.toString() == "레이아웃 기준" }.getBoundsInScreen(it) }
-                val result = if (index == 0) "백업 결과 점검" else "Fleet 처리 결과 점검"
+                val result = "백업 결과 점검"
                 runOnMainSync { message.value = result }
                 awaitFeedbackText(result, true)
-                sendStatus(0, Bundle().apply { putString("phase", "Checking feedback close $index") })
+                sendStatus(0, Bundle().apply { putString("phase", "Checking backup feedback close") })
                 val after = android.graphics.Rect().also { feedbackNodes().first { it.text?.toString() == "레이아웃 기준" }.getBoundsInScreen(it) }
-                check(before == after) { "Result shifted body: $index" }
+                check(before == after) { "Result shifted body: backup" }
                 dismissFeedback()
                 withTimeout(5000) { while (message.value != null) delay(50) }
                 awaitFeedbackText(result, false)
-                if (index == 1) {
-                    sendStatus(0, Bundle().apply { putString("phase", "Checking feedback above Fleet sheet") })
-                    click(feedbackNodes().first { it.text?.toString() == "Fleet API" && it.isVisibleToUser })
-                    awaitFeedbackText("암호화해 저장됨", true)
-                    runOnMainSync { message.value = "Fleet 상세 결과 점검" }
-                    awaitFeedbackText("Fleet 상세 결과 점검", true)
-                    dismissFeedback()
-                    withTimeout(5000) { while (message.value != null) delay(50) }
-                    awaitFeedbackText("Fleet 상세 결과 점검", false)
-                    uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
-                    awaitFeedbackText("암호화해 저장됨", false)
-                }
             }
             sendStatus(0, Bundle().apply { putString("phase", "Checking retry action") })
             runOnMainSync { mode.intValue = 2; message.value = "저장 실패 점검" }
@@ -560,7 +543,7 @@ class WirelessNavigationSmokeInstrumentation : Instrumentation() {
             runOnMainSync { message.value = "자동 닫힘 점검" }
             awaitFeedbackText("자동 닫힘 점검", true)
             withTimeout(16000) { while (message.value != null) delay(100) }
-            check(dismissed == 5 && retried == 1)
+            check(dismissed == 3 && retried == 1)
             sendStatus(0, Bundle().apply { putString("phase", "Checking result queue") })
             runOnMainSync { mode.intValue = 3 }
             awaitFeedbackText("대기 명령", true)
@@ -588,8 +571,8 @@ class WirelessNavigationSmokeInstrumentation : Instrumentation() {
                 withTimeout(5000) { while (message.value != null) delay(50) }
                 waitForIdleSync()
             }
-            check(dismissed == 7)
-            sendStatus(0, Bundle().apply { putString("phase", "PASS: stable body, backup/Fleet overlays, retry once, auto-dismiss, sequential command results, repeated Toast consumption") })
+            check(dismissed == 5)
+            sendStatus(0, Bundle().apply { putString("phase", "PASS: stable body, backup overlay, retry once, auto-dismiss, sequential command results, repeated Toast consumption") })
         } finally { uiAutomation.serviceInfo = originalInfo }
     }
 
@@ -613,7 +596,7 @@ class WirelessNavigationSmokeInstrumentation : Instrumentation() {
                 "visible=${node.isVisibleToUser}, bounds=$bounds"
             }
             val labels = feedbackNodes().mapNotNull { it.text?.toString() }.filter {
-                it in listOf("내보내기", "가져오기", "Fleet API", "레이아웃 기준", "암호화해 저장됨", "토큰 등록 필요")
+                it in listOf("내보내기", "가져오기", "레이아웃 기준")
             }
             "Feedback timeout: expected=$text visible=$visible; matches=$matches; labels=$labels; windows=${uiAutomation.windows.map { it.type to it.layer }}"
         }
@@ -638,7 +621,7 @@ class WirelessNavigationSmokeInstrumentation : Instrumentation() {
         }
         check(reached == true) {
             val labels = feedbackNodes().mapNotNull { it.text?.toString() }.filter {
-                it in listOf("내보내기", "가져오기", "레이아웃 기준", "Fleet API", "연결 관리", "내비 앱", "암호화해 저장됨")
+                it in listOf("내보내기", "가져오기", "레이아웃 기준", "연결 관리", "내비 앱")
             }
             "Panel timeout: expected=$text visible=$visible; labels=$labels; activity=${resumedActivity()}"
         }

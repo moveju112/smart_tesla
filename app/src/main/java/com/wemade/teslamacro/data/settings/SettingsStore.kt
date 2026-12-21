@@ -79,7 +79,6 @@ data class AppSettings(
     val diagnosticUploadEnabled: Boolean = true,
     val teslaNavigationLaunchMode: com.wemade.teslamacro.data.nav.TeslaNavigationLaunchMode =
         com.wemade.teslamacro.data.nav.TeslaNavigationLaunchMode.ADB_FIRST,
-    val fleetApiEnabled: Boolean = false,
     val smartThingsValiditySeconds: Int = 120,
     /** 빠른 차량 동작별로 정확히 일치해야 하는 스마트싱스 알림 문구 */
     val smartThingsCommandTexts: Map<String, String> = SmartThingsCommands.defaults(),
@@ -184,7 +183,6 @@ class SettingsStore(
                 ?: false,
             smartThingsCommandTexts = commandTexts(prefs),
             smartThingsValiditySeconds = (prefs[KeySmartThingsValiditySeconds] ?: 120).coerceIn(10, 600),
-            fleetApiEnabled = prefs[KeyFleetApiEnabled] ?: false,
             protectPhoneKey = prefs[KeyProtectPhoneKey] ?: true,
             deviceMode = DeviceMode.of(prefs[KeyDeviceMode]),
             teslaNavigationShareEnabled = prefs[KeyTeslaNavigationShareEnabled] ?: false,
@@ -603,11 +601,7 @@ class SettingsStore(
         return SmartThingsCommands.normalized(stored ?: SmartThingsCommands.defaults(legacyFrunkText))
     }
 
-    /** Fleet 선택은 음성·바로가기 수신 시 한 번 읽으며 실패해도 BLE로 자동 전환하지 않는다. */
-    suspend fun setFleetApiEnabled(enabled: Boolean) = edit { it[KeyFleetApiEnabled] = enabled }
-
     private companion object {
-        val KeyFleetApiEnabled = booleanPreferencesKey("fleet_api_enabled")
         val KeyThemeMode = stringPreferencesKey("theme_mode")
         val KeyAutoRotateEnabled = booleanPreferencesKey("auto_rotate_enabled")
         val KeyDestinationWidgetTheme = stringPreferencesKey("destination_widget_theme")

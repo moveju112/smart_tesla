@@ -44,7 +44,7 @@ object SessionCrypto {
     fun sessionInfoKey(sharedKey: ByteArray): ByteArray =
         hmacSha256(sharedKey, "session info".toByteArray(Charsets.US_ASCII))
 
-    /** HMAC 인증 명령용 파생키 (Fleet API 경로에서 쓴다) */
+    /** HMAC 인증 명령용 파생키 */
     fun authenticatedCommandKey(sharedKey: ByteArray): ByteArray =
         hmacSha256(sharedKey, "authenticated command".toByteArray(Charsets.US_ASCII))
 

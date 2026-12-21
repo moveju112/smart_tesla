@@ -92,8 +92,6 @@ fun SettingsScreen(
     navigation: NavigationControls? = null,
     onSendDestination: (() -> Unit)? = null,
     smartThings: SmartThingsControls? = null,
-    onFleetApiEnabledChange: ((Boolean) -> Unit)? = null,
-    fleetCredentials: FleetCredentialControls? = null,
     externalQuickActions: com.wemade.teslamacro.service.QuickActionAccessStore? = null,
     /**
      * 처음 펼칠 칸. 안 주면 상황이 정한다(미등록이면 차량, 아니면 자동화).
@@ -180,11 +178,10 @@ fun SettingsScreen(
                                     SmartThingsPanel(settings, smartThings, settingsOnly = true)
                                 }
                             }
-                            if (onFleetApiEnabledChange != null && focusedFeature == null) {
+                            if (externalQuickActions != null && focusedFeature == null) {
                                 TCard(title = "명령 전송", modifier = Modifier.padding(
                                     top = if (smartThings != null) Space.lg else Space.sm)) {
-                                    FleetApiPanel(settings.fleetApiEnabled, onFleetApiEnabledChange, fleetCredentials)
-                                    externalQuickActions?.let { ExternalQuickActionPanel(it) }
+                                    ExternalQuickActionPanel(externalQuickActions)
                                 }
                             }
                         }
@@ -258,7 +255,7 @@ fun SettingsScreen(
                             if (focusedFeature != FeatureSettings.SMARTTHINGS) {
                                 // 자주 만지지 않는 1회 충전 예약이라 음성 명령·전송 경로 아래 맨 끝에 둔다.
                                 TCard(title = "충전", modifier = Modifier.padding(
-                                    top = if (smartThings != null || onFleetApiEnabledChange != null) Space.lg else Space.sm)) {
+                                    top = if (smartThings != null || externalQuickActions != null) Space.lg else Space.sm)) {
                                     StealthChargePanel(
                                         settings = settings,
                                         settingsOnly = true,
@@ -644,30 +641,6 @@ data class BatteryControls(
     val unrestricted: Boolean,
     val onOpenSettings: () -> Unit,
 )
-
-/** 사용 여부와 토큰 관리만 남겨 설정 카드를 짧게 유지한다. */
-@Composable
-internal fun FleetApiPanel(enabled: Boolean, onEnabledChange: (Boolean) -> Unit, credentials: FleetCredentialControls? = null) {
-    Column {
-        ExpandableToggle(
-            title = "Fleet API",
-            checked = enabled,
-            onCheckedChange = onEnabledChange,
-            feedback = {
-                ActionFeedback(credentials?.state?.message, onDismiss = { credentials?.onDismissMessage?.invoke() }, useSnackbar = true)
-            },
-            notices = {
-                if (credentials != null && !credentials.state.stored) {
-                    Text("토큰 등록 필요",
-                        style = MaterialTheme.typography.bodySmall, color = T.InkMuted,
-                        modifier = Modifier.padding(top = Space.xs))
-                }
-            },
-        ) {
-            if (credentials != null) FleetCredentialPanel(credentials)
-        }
-    }
-}
 
 /** 스마트싱스 알림 기반 차량 명령과 시스템 알림 접근 권한을 묶는다. */
 data class SmartThingsControls(
